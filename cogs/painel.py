@@ -81,8 +81,8 @@ class MenuPainel(discord.ui.Select):
                 value="canais"
             ),
             discord.SelectOption(
-                label="Sistema de Tickets (/painelticket)",
-                description="Painel de suporte e atendimento privado",
+                label="Suporte & Tickets V2 (/suporte_configurar)",
+                description="Painel configurável, formulário por categoria e feedback final",
                 emoji="🎟️",
                 value="tickets"
             ),
@@ -172,7 +172,7 @@ class MenuPainel(discord.ui.Select):
                     "• 🧹 **Limpeza:** Remoção em lote (`/clear`)\n"
                     "• ⚠️ **Advertências:** `/warn`, `/warns` e `/unwarn`\n"
                     "• 🔒 **Canais:** `/lock`, `/unlock` e `/slowmode`\n"
-                    "• 🎟️ **Tickets:** Atendimento privado (`/painelticket`)\n"
+                    "• 🎟️ **Suporte & Tickets:** `/suporte_configurar`, `/suporte_painel`, `/painelticket`\n"
                     "• 👋 **Boas-Vindas:** `/setwelcome` e `/setautorole`\n"
                     "• 📋 **Auditoria:** Canal de logs (`/setlogs`)\n"
                     "• 🛡️ **Permissões & AutoMod:** `/staff`, `/automod`"
@@ -390,12 +390,28 @@ class MenuPainel(discord.ui.Select):
 
         elif opcao == "tickets":
             embed_resposta = discord.Embed(
-                title="🎟️  CENTRAL DE TICKETS & ATENDIMENTO",
-                description="Sistema profissional de atendimento privado.\n──────────────────────────────────────────────",
-                color=Cores.INFO
+                title="🎟️  CENTRAL DE SUPORTE V2 & FEEDBACK",
+                description="Painel visual configurável (Components V2), categorias com formulário Modal e avaliação pós-atendimento.\n──────────────────────────────────────────────",
+                color=0xFF00D4
             )
-            embed_resposta.add_field(name="📩  Enviar Painel", value="```fix\n/painelticket\n```", inline=False)
-            embed_resposta.set_footer(text="Permissão necessária: Tickets ou Staff")
+            embed_resposta.add_field(
+                name="⚙️  Configurar & Personalizar",
+                value=(
+                    "```fix\n/suporte_configurar\n```"
+                    "• Edite **título, textos, cor, banner**, **categorias** do menu, **canal de logs**, **canal de feedbacks** e **cargo de suporte**."
+                ),
+                inline=False
+            )
+            embed_resposta.add_field(
+                name="📩  Publicar Painel & Recursos",
+                value=(
+                    "• `/suporte_painel` ou `/painelticket` — Envia o painel V2 configurado\n"
+                    "• **No atendimento:** Assumir (`🙋`), Add Membro (`👥`), Transcript (`📝`) e Encerrar (`🔒`)\n"
+                    "• **Ao encerrar:** Envia avaliação por estrelas (`1–5 ⭐`) + comentário direto pro canal de feedbacks!"
+                ),
+                inline=False
+            )
+            embed_resposta.set_footer(text="Permissão necessária: Gerenciar Servidor, Tickets ou Staff")
 
         elif opcao == "welcome":
             embed_resposta = discord.Embed(
@@ -568,7 +584,7 @@ class Painel(commands.Cog):
                 "• 🧹 **Limpeza:** Remoção em lote (`/clear`)\n"
                 "• ⚠️ **Advertências:** `/warn`, `/warns` e `/unwarn`\n"
                 "• 🔒 **Canais:** `/lock`, `/unlock` e `/slowmode`\n"
-                "• 🎟️ **Tickets:** Atendimento privado (`/painelticket`)\n"
+                "• 🎟️ **Suporte & Tickets:** `/suporte_configurar`, `/suporte_painel`, `/painelticket`\n"
                 "• 👋 **Boas-Vindas:** `/setwelcome` e `/setautorole`\n"
                 "• 📋 **Auditoria:** Canal de logs (`/setlogs`)\n"
                 "• 🛡️ **Permissões & AutoMod:** `/staff`, `/automod`"

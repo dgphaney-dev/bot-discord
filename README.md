@@ -37,7 +37,7 @@ Bot completo para Discord em Python, desenvolvido com arquitetura modular de **C
 - **Gestão de Canais & Suporte:**
   - `/lock` e `/unlock` para trancar/destrancar canais de texto.
   - `/slowmode` para controle de fluxo.
-  - Central de tickets privada persistente (`/painelticket`).
+  - Central de suporte & tickets V2 configurável (`/suporte_configurar`, `/suporte_painel`, `/painelticket`) com formulário por categoria, transcript e sistema de feedback pós-encerramento.
 
 - **Boas-Vindas & Auto-Role:**
   - Mensagens de entrada customizadas (`/setwelcome`).
@@ -86,7 +86,7 @@ Bot completo para Discord em Python, desenvolvido com arquitetura modular de **C
 │   ├── purge.py           # Limpeza em lote de mensagens (/clear)
 │   ├── slash_commands.py  # Comandos utilitários (/ping, /sync)
 │   ├── sorteios.py        # Sistema de sorteios persistentes (/sorteio)
-│   ├── tickets.py         # Sistema de tickets persistente (/painelticket)
+│   ├── tickets.py         # Central de suporte V2 configurável, tickets e feedback (/suporte_configurar)
 │   ├── utilidades.py      # Enquetes ao vivo (/enquete), anúncios (/anuncio) e lembretes (/lembrete)
 │   ├── vip.py             # Sistema VIP completo com cargos, calls e validade
 │   ├── warns.py           # Sistema de advertências e histórico
