@@ -104,6 +104,30 @@ class MenuPainel(discord.ui.Select):
                 emoji="👤",
                 value="info"
             ),
+            discord.SelectOption(
+                label="Sorteios (/sorteio)",
+                description="Criar sorteios com botão e término automático",
+                emoji="🎉",
+                value="sorteios"
+            ),
+            discord.SelectOption(
+                label="Salas Temporárias J2C (/call)",
+                description="Calls automáticas ao entrar no canal criador",
+                emoji="🎧",
+                value="j2c"
+            ),
+            discord.SelectOption(
+                label="Enquetes, Anúncios & Lembretes",
+                description="Criar enquetes ao vivo, anúncios e lembretes",
+                emoji="📊",
+                value="utilidades"
+            ),
+            discord.SelectOption(
+                label="Diversão & Mini-Games",
+                description="Jogo da Velha, PPT, Ship, Bola 8, Dados e Moeda",
+                emoji="🎮",
+                value="diversao"
+            ),
         ]
         super().__init__(
             placeholder="Selecione uma categoria para explorar os comandos...",
@@ -129,7 +153,7 @@ class MenuPainel(discord.ui.Select):
             )
             embed_resposta.set_author(name=f"Central de Ajuda • {interaction.guild.name}", icon_url=interaction.guild.icon.url if interaction.guild.icon else None)
             embed_resposta.add_field(
-                name="📁  Categorias do Sistema",
+                name="📁  Moderação & Servidor",
                 value=(
                     "• 🔨 **Banimento:** `/ban` e `/unban`\n"
                     "• 🔇 **Silenciamento:** Timeout oficial (`/mute`, `/unmute`)\n"
@@ -139,11 +163,20 @@ class MenuPainel(discord.ui.Select):
                     "• 🎟️ **Tickets:** Atendimento privado (`/painelticket`)\n"
                     "• 👋 **Boas-Vindas:** `/setwelcome` e `/setautorole`\n"
                     "• 📋 **Auditoria:** Canal de logs (`/setlogs`)\n"
-                    "• 🏷️ **Cargos:** `/cargos` e `/setcargo`\n"
-                    "• ⚙️ **Aparência:** `/avatar_bot`, `/banner_bot` e `/nome_bot`\n"
+                    "• 🛡️ **Permissões & AutoMod:** `/staff`, `/automod`"
+                ),
+                inline=False
+            )
+            embed_resposta.add_field(
+                name="✨  VIP, IA, Comunidade & Diversão",
+                value=(
+                    "• 🏷️ **Cargos & Bot:** `/cargos`, `/setcargo`, `/avatar_bot`\n"
                     "• 💎 **VIP:** `/vip`, `/painelvip`, `/setvip` e `/removervip`\n"
-                    "• 🛡️ **Permissões:** `/staff`, `/setperm` e `/remperm`\n"
-                    "• 🤖 **Inteligência Artificial:** `/ia` ou menção `@Cypher`"
+                    "• 🤖 **IA Gemini:** `/ia`, `/personagem`, `/limparconversa`\n"
+                    "• 🎉 **Sorteios:** `/sorteio`, `/sorteio_reroll`, `/sorteio_encerrar`\n"
+                    "• 🎧 **Salas Temporárias (J2C):** `/j2c_configurar` e `/call`\n"
+                    "• 📊 **Utilidades:** `/enquete`, `/anuncio` e `/lembrete`\n"
+                    "• 🎮 **Diversão:** `/velha`, `/ppt`, `/ship`, `/8ball`, `/dado`, `/moeda`"
                 ),
                 inline=False
             )
@@ -381,6 +414,48 @@ class MenuPainel(discord.ui.Select):
             embed_resposta.add_field(name="🖼️  Avatar & Banner", value="`/avatar`  |  `/userbanner`", inline=False)
             embed_resposta.set_footer(text="Comandos públicos disponíveis para todos os membros")
 
+        elif opcao == "sorteios":
+            embed_resposta = discord.Embed(
+                title="🎉  SORTEIOS INTERATIVOS",
+                description="Crie sorteios com botão de participação e término automático.\n──────────────────────────────────────────────",
+                color=Cores.VIP
+            )
+            embed_resposta.add_field(name="🎁  Criar Sorteio", value="`/sorteio premio:... duracao:1h vencedores:1`", inline=False)
+            embed_resposta.add_field(name="🔁  Refazer / Encerrar", value="• `/sorteio_reroll id_mensagem:...`\n• `/sorteio_encerrar id_mensagem:...`", inline=False)
+            embed_resposta.set_footer(text="Permissão necessária: Gerenciar Servidor ou Staff")
+
+        elif opcao == "j2c":
+            embed_resposta = discord.Embed(
+                title="🎧  SALAS TEMPORÁRIAS (JOIN TO CREATE)",
+                description="Cria calls privadas automaticamente quando um membro entra no canal criador.\n──────────────────────────────────────────────",
+                color=Cores.INFO
+            )
+            embed_resposta.add_field(name="⚙️  Configurar (Staff)", value="`/j2c_configurar` *(cria ou vincula o canal criador)*", inline=False)
+            embed_resposta.add_field(name="🎛️  Gerenciar Sua Call", value="`/call` — Trancar, renomear, limitar vagas e expulsar", inline=False)
+            embed_resposta.set_footer(text="As salas vazias são apagadas automaticamente")
+
+        elif opcao == "utilidades":
+            embed_resposta = discord.Embed(
+                title="📊  ENQUETES, ANÚNCIOS & LEMBRETES",
+                description="Ferramentas interativas para engajar e organizar sua comunidade.\n──────────────────────────────────────────────",
+                color=Cores.SUCESSO
+            )
+            embed_resposta.add_field(name="📊  Enquete ao Vivo", value="`/enquete pergunta:... opcoes:\"Opção 1 | Opção 2\"`", inline=False)
+            embed_resposta.add_field(name="📢  Anúncio Estilizado (Staff)", value="`/anuncio canal:#anuncios` *(abre formulário Modal)*", inline=False)
+            embed_resposta.add_field(name="⏰  Lembrete Pessoal", value="`/lembrete tempo:30m mensagem:...`", inline=False)
+            embed_resposta.set_footer(text="Fácil, rápido e persistente")
+
+        elif opcao == "diversao":
+            embed_resposta = discord.Embed(
+                title="🎮  DIVERSÃO & MINI-GAMES",
+                description="Desafie seus amigos ou divirta-se diretamente no chat!\n──────────────────────────────────────────────",
+                color=Cores.MODERACAO
+            )
+            embed_resposta.add_field(name="❌⭕  Jogo da Velha 3x3", value="`/velha [oponente]` — Jogue contra amigos ou contra a CPU", inline=False)
+            embed_resposta.add_field(name="✊✋✌️  Pedra, Papel e Tesoura", value="`/ppt [oponente]` — Duelo secreto por botões", inline=False)
+            embed_resposta.add_field(name="🎲  Outros Comandos", value="• `/ship` — Compatibilidade\n• `/8ball` — Bola 8 Mágica\n• `/dado` — Rolar dados RPG\n• `/moeda` — Cara ou Coroa", inline=False)
+            embed_resposta.set_footer(text="Comandos livres para todos os membros")
+
         if embed_resposta:
             if interaction.guild and interaction.guild.icon:
                 embed_resposta.set_thumbnail(url=interaction.guild.icon.url)
@@ -419,7 +494,7 @@ class Painel(commands.Cog):
         if interaction.guild.icon:
             embed.set_thumbnail(url=interaction.guild.icon.url)
         embed.add_field(
-            name="📁  Categorias do Sistema",
+            name="📁  Moderação & Servidor",
             value=(
                 "• 🔨 **Banimento:** `/ban` e `/unban`\n"
                 "• 🔇 **Silenciamento:** Timeout oficial (`/mute`, `/unmute`)\n"
@@ -429,11 +504,20 @@ class Painel(commands.Cog):
                 "• 🎟️ **Tickets:** Atendimento privado (`/painelticket`)\n"
                 "• 👋 **Boas-Vindas:** `/setwelcome` e `/setautorole`\n"
                 "• 📋 **Auditoria:** Canal de logs (`/setlogs`)\n"
-                "• 🏷️ **Cargos:** `/cargos` e `/setcargo`\n"
-                "• ⚙️ **Aparência:** `/avatar_bot`, `/banner_bot` e `/nome_bot`\n"
+                "• 🛡️ **Permissões & AutoMod:** `/staff`, `/automod`"
+            ),
+            inline=False
+        )
+        embed.add_field(
+            name="✨  VIP, IA, Comunidade & Diversão",
+            value=(
+                "• 🏷️ **Cargos & Bot:** `/cargos`, `/setcargo`, `/avatar_bot`\n"
                 "• 💎 **VIP:** `/vip`, `/painelvip`, `/setvip` e `/removervip`\n"
-                "• 🛡️ **Permissões:** `/staff`, `/setperm` e `/remperm`\n"
-                "• 🤖 **Inteligência Artificial:** `/ia` ou menção `@Cypher`"
+                "• 🤖 **IA Gemini:** `/ia`, `/personagem`, `/limparconversa`\n"
+                "• 🎉 **Sorteios:** `/sorteio`, `/sorteio_reroll`, `/sorteio_encerrar`\n"
+                "• 🎧 **Salas Temporárias (J2C):** `/j2c_configurar` e `/call`\n"
+                "• 📊 **Utilidades:** `/enquete`, `/anuncio` e `/lembrete`\n"
+                "• 🎮 **Diversão:** `/velha`, `/ppt`, `/ship`, `/8ball`, `/dado`, `/moeda`"
             ),
             inline=False
         )

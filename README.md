@@ -44,6 +44,18 @@ Bot completo para Discord em Python, desenvolvido com arquitetura modular de **C
 - **AutoMod Nativo (`/automod`):**
   - Regras oficiais via Discord AutoMod API (anti-convites, anti-menções em massa e filtro de ofensas).
 
+- **Sorteios Interativos (`/sorteio`, `/sorteio_reroll`, `/sorteio_encerrar`):**
+  - Botão com contador ao vivo, requisito de cargo opcional e sorteio automático no término.
+
+- **Salas Temporárias Automáticas — Join to Create (`/j2c_configurar`, `/call`):**
+  - Cria calls de voz privadas automaticamente ao entrar no canal criador, com painel de controle (trancar, renomear, limite e expulsar) e limpeza automática ao esvaziar.
+
+- **Utilidades & Engajamento (`/enquete`, `/anuncio`, `/lembrete`):**
+  - Enquetes em tempo real com barras de porcentagem, criador de anúncios via Modal e lembretes agendados.
+
+- **Diversão & Mini-Games (`/velha`, `/ppt`, `/ship`, `/8ball`, `/dado`, `/moeda`):**
+  - Jogo da Velha 3x3 em botões, Pedra-Papel-Tesoura secreto, medidor de compatibilidade, Bola 8, dados RPG e Cara ou Coroa.
+
 ---
 
 ## Estrutura do Projeto
@@ -56,14 +68,18 @@ Bot completo para Discord em Python, desenvolvido com arquitetura modular de **C
 │   ├── cargos.py          # Criação e gestão interativa de cargos (/cargos, /setcargo)
 │   ├── chat_ia.py         # Conversação inteligente com Google Gemini (/ia, /personagem)
 │   ├── custom_bot.py      # Customização de avatar, banner e nome do bot
+│   ├── diversao.py        # Mini-games (/velha, /ppt) e diversão (/ship, /8ball, /dado, /moeda)
 │   ├── info.py            # Informações detalhadas de perfil, badges e servidor
+│   ├── j2c.py             # Salas de voz temporárias Join to Create (/j2c_configurar, /call)
 │   ├── logs.py            # Canal oficial de auditoria e registros da Staff
 │   ├── moderacao.py       # Punições (/ban, /kick, /mute via Timeout oficial)
 │   ├── painel.py          # Central interativa de ajuda (/ajuda, /cores)
 │   ├── permissoes.py      # Painel de permissões por cargo (/staff)
 │   ├── purge.py           # Limpeza em lote de mensagens (/clear)
 │   ├── slash_commands.py  # Comandos utilitários (/ping, /sync)
+│   ├── sorteios.py        # Sistema de sorteios persistentes (/sorteio)
 │   ├── tickets.py         # Sistema de tickets persistente (/painelticket)
+│   ├── utilidades.py      # Enquetes ao vivo (/enquete), anúncios (/anuncio) e lembretes (/lembrete)
 │   ├── vip.py             # Sistema VIP completo com cargos, calls e validade
 │   ├── warns.py           # Sistema de advertências e histórico
 │   └── welcome.py         # Boas-vindas e auto-role
