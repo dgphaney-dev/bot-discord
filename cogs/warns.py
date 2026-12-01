@@ -208,6 +208,39 @@ class Warns(commands.Cog):
         )
         await responder_interacao(interaction, embed=embed, auto_delete=TEMPO_DELETE_SUCESSO)
 
+    @app_commands.command(
+        name="limpar_warns",
+        description="Limpa todo o histórico de advertências de um membro."
+    )
+    @app_commands.guild_only()
+    @app_commands.default_permissions(administrator=True)
+    @app_commands.describe(membro="Membro que terá todas as advertências removidas")
+    async def limpar_warns(self, interaction: discord.Interaction, membro: discord.Member):
+        if not tem_permissao_acao(interaction, "warn") and not interaction.user.guild_permissions.administrator:
+            await responder_interacao(
+                interaction,
+                embed=discord.Embed(title="❌ Sem Permissão", description="Você precisa de cargo de Staff ou permissão de Administrador.", color=Cores.ERRO),
+                ephemeral=True,
+            )
+            return
+
+        guild_id_str = str(interaction.guild.id)
+        user_id_str = str(membro.id)
+        qtd = len(self.warns.get(guild_id_str, {}).get(user_id_str, []))
+        if qtd == 0:
+            await responder_interacao(interaction, f"⚠️ {membro.mention} já está com a ficha limpa (0 advertências).", ephemeral=True)
+            return
+
+        self.warns[guild_id_str].pop(user_id_str, None)
+        salvar_warns(self.warns)
+
+        embed = discord.Embed(
+            title="🧹 Ficha Limpa!",
+            description=f"Todas as **{qtd} advertência(s)** de {membro.mention} foram apagadas por {interaction.user.mention}.",
+            color=Cores.SUCESSO,
+        )
+        await responder_interacao(interaction, embed=embed, auto_delete=TEMPO_DELETE_SUCESSO)
+
 
 async def setup(bot):
     await bot.add_cog(Warns(bot))

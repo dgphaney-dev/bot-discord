@@ -123,10 +123,16 @@ class MenuPainel(discord.ui.Select):
                 value="utilidades"
             ),
             discord.SelectOption(
-                label="Diversão & Mini-Games",
-                description="Jogo da Velha, PPT, Ship, Bola 8, Dados e Moeda",
-                emoji="🎮",
-                value="diversao"
+                label="Administração Avançada (/nuke, /lockserver)",
+                description="Nuke, hackban, softban, cargo em massa e calls",
+                emoji="⚡",
+                value="admin"
+            ),
+            discord.SelectOption(
+                label="Anti-Raid & Anti-Nuke (/antiraid)",
+                description="Proteção contra raids, bots e exclusões em massa",
+                emoji="🛡️",
+                value="antiraid"
             ),
         ]
         super().__init__(
@@ -168,15 +174,16 @@ class MenuPainel(discord.ui.Select):
                 inline=False
             )
             embed_resposta.add_field(
-                name="✨  VIP, IA, Comunidade & Diversão",
+                name="✨  Administração Avançada, VIP & Utilidades",
                 value=(
-                    "• 🏷️ **Cargos & Bot:** `/cargos`, `/setcargo`, `/avatar_bot`\n"
+                    "• ⚡ **Admin:** `/nuke`, `/ban_id`, `/softban`, `/lockserver`, `/unlockserver`\n"
+                    "• 👥 **Gestão em Massa:** `/cargo_todos`, `/mover_call`, `/desconectar_call`, `/say`\n"
+                    "• 🛡️ **Segurança:** `/antiraid` (Anti-Bot, Anti-Nuke, Raid) e `/logs_config`\n"
+                    "• 🏷️ **Cargos & Bot:** `/cargos`, `/setcargo`, `/avatar_bot`, `/banner_bot`\n"
                     "• 💎 **VIP:** `/vip`, `/painelvip`, `/setvip` e `/removervip`\n"
                     "• 🤖 **IA Gemini:** `/ia`, `/personagem`, `/limparconversa`\n"
-                    "• 🎉 **Sorteios:** `/sorteio`, `/sorteio_reroll`, `/sorteio_encerrar`\n"
-                    "• 🎧 **Salas Temporárias (J2C):** `/j2c_configurar` e `/call`\n"
-                    "• 📊 **Utilidades:** `/enquete`, `/anuncio` e `/lembrete`\n"
-                    "• 🎮 **Diversão:** `/velha`, `/ppt`, `/ship`, `/8ball`, `/dado`, `/moeda`"
+                    "• 🎉 **Sorteios & J2C:** `/sorteio`, `/j2c_configurar`, `/call`\n"
+                    "• 📊 **Utilidades:** `/enquete`, `/anuncio` e `/lembrete`"
                 ),
                 inline=False
             )
@@ -361,7 +368,7 @@ class MenuPainel(discord.ui.Select):
             )
             embed_resposta.add_field(name="📌  Advertir", value="`/warn membro:@Membro motivo:...`", inline=False)
             embed_resposta.add_field(name="📋  Consultar", value="`/warns membro:@Membro`", inline=False)
-            embed_resposta.add_field(name="🗑️  Remover", value="`/unwarn membro:@Membro indice:...`", inline=False)
+            embed_resposta.add_field(name="🗑️  Remover / Limpar", value="• `/unwarn membro:@Membro indice:...`\n• `/limpar_warns membro:@Membro`", inline=False)
             embed_resposta.set_footer(text="Permissão necessária: Cargo de Advertências ou Staff")
 
         elif opcao == "canais":
@@ -397,11 +404,12 @@ class MenuPainel(discord.ui.Select):
         elif opcao == "logs":
             embed_resposta = discord.Embed(
                 title="📋  AUDITORIA & LOGS DE STAFF",
-                description="Monitore ações administrativas da moderação em tempo real.\n──────────────────────────────────────────────",
+                description="Monitore ações administrativas e eventos do servidor em tempo real.\n──────────────────────────────────────────────",
                 color=Cores.INFO
             )
             embed_resposta.add_field(name="📋  Canal de Logs", value="`/setlogs canal:#logs`", inline=False)
-            embed_resposta.set_footer(text="Permissão necessária: Logs ou Staff")
+            embed_resposta.add_field(name="⚙️  Filtrar Eventos Automáticos", value="`/logs_config` — Liga/desliga logs de membros, canais, cargos, bans e voz", inline=False)
+            embed_resposta.set_footer(text="Permissão necessária: Logs, Gerenciar Servidor ou Staff")
 
         elif opcao == "info":
             embed_resposta = discord.Embed(
@@ -445,16 +453,51 @@ class MenuPainel(discord.ui.Select):
             embed_resposta.add_field(name="⏰  Lembrete Pessoal", value="`/lembrete tempo:30m mensagem:...`", inline=False)
             embed_resposta.set_footer(text="Fácil, rápido e persistente")
 
-        elif opcao == "diversao":
+        elif opcao == "admin":
             embed_resposta = discord.Embed(
-                title="🎮  DIVERSÃO & MINI-GAMES",
-                description="Desafie seus amigos ou divirta-se diretamente no chat!\n──────────────────────────────────────────────",
-                color=Cores.MODERACAO
+                title="⚡  ADMINISTRAÇÃO AVANÇADA DO SERVIDOR",
+                description="Ferramentas de alto controle para Administradores e Staff.\n──────────────────────────────────────────────",
+                color=Cores.ERRO
             )
-            embed_resposta.add_field(name="❌⭕  Jogo da Velha 3x3", value="`/velha [oponente]` — Jogue contra amigos ou contra a CPU", inline=False)
-            embed_resposta.add_field(name="✊✋✌️  Pedra, Papel e Tesoura", value="`/ppt [oponente]` — Duelo secreto por botões", inline=False)
-            embed_resposta.add_field(name="🎲  Outros Comandos", value="• `/ship` — Compatibilidade\n• `/8ball` — Bola 8 Mágica\n• `/dado` — Rolar dados RPG\n• `/moeda` — Cara ou Coroa", inline=False)
-            embed_resposta.set_footer(text="Comandos livres para todos os membros")
+            embed_resposta.add_field(
+                name="🔨  Punições & Limpeza Total",
+                value=(
+                    "• `/nuke` — Clona e recria um canal zerando o histórico\n"
+                    "• `/ban_id` — Bane um usuário pelo ID mesmo fora do servidor\n"
+                    "• `/softban` — Remove e apaga mensagens recentes (1–7 dias)"
+                ),
+                inline=False
+            )
+            embed_resposta.add_field(
+                name="🚨  Lockdown & Gestão em Massa",
+                value=(
+                    "• `/lockserver` / `/unlockserver` — Tranca ou restaura todos os canais\n"
+                    "• `/cargo_todos` — Adiciona ou remove cargo para todos (humanos/bots)\n"
+                    "• `/mover_call` / `/desconectar_call` — Move ou desconecta membros de calls\n"
+                    "• `/say` — Envia mensagem oficial como o bot"
+                ),
+                inline=False
+            )
+            embed_resposta.set_footer(text="Permissão necessária: Administrador ou Staff Autorizado")
+
+        elif opcao == "antiraid":
+            embed_resposta = discord.Embed(
+                title="🛡️  SISTEMA ANTI-RAID & ANTI-NUKE",
+                description="Defesa automática contra ataques, bots não autorizados e exclusões em massa.\n──────────────────────────────────────────────",
+                color=Cores.INFO
+            )
+            embed_resposta.add_field(
+                name="⚙️  Painel de Segurança",
+                value=(
+                    "```fix\n/antiraid\n```"
+                    "• 🤖 **Anti-Bot:** Expulsa bots adicionados sem autorização do Dono\n"
+                    "• ☢️ **Anti-Nuke:** Remove cargos de quem deletar vários canais/cargos\n"
+                    "• 🚨 **Anti-Mass Join:** Alerta sobre flood de entradas\n"
+                    "• 📅 **Idade Mínima:** Bloqueia contas recém-criadas"
+                ),
+                inline=False
+            )
+            embed_resposta.set_footer(text="Permissão necessária: Administrador")
 
         if embed_resposta:
             if interaction.guild and interaction.guild.icon:
@@ -509,15 +552,16 @@ class Painel(commands.Cog):
             inline=False
         )
         embed.add_field(
-            name="✨  VIP, IA, Comunidade & Diversão",
+            name="✨  Administração Avançada, VIP & Utilidades",
             value=(
-                "• 🏷️ **Cargos & Bot:** `/cargos`, `/setcargo`, `/avatar_bot`\n"
+                "• ⚡ **Admin:** `/nuke`, `/ban_id`, `/softban`, `/lockserver`, `/unlockserver`\n"
+                "• 👥 **Gestão em Massa:** `/cargo_todos`, `/mover_call`, `/desconectar_call`, `/say`\n"
+                "• 🛡️ **Segurança:** `/antiraid` (Anti-Bot, Anti-Nuke, Raid) e `/logs_config`\n"
+                "• 🏷️ **Cargos & Bot:** `/cargos`, `/setcargo`, `/avatar_bot`, `/banner_bot`\n"
                 "• 💎 **VIP:** `/vip`, `/painelvip`, `/setvip` e `/removervip`\n"
                 "• 🤖 **IA Gemini:** `/ia`, `/personagem`, `/limparconversa`\n"
-                "• 🎉 **Sorteios:** `/sorteio`, `/sorteio_reroll`, `/sorteio_encerrar`\n"
-                "• 🎧 **Salas Temporárias (J2C):** `/j2c_configurar` e `/call`\n"
-                "• 📊 **Utilidades:** `/enquete`, `/anuncio` e `/lembrete`\n"
-                "• 🎮 **Diversão:** `/velha`, `/ppt`, `/ship`, `/8ball`, `/dado`, `/moeda`"
+                "• 🎉 **Sorteios & J2C:** `/sorteio`, `/j2c_configurar`, `/call`\n"
+                "• 📊 **Utilidades:** `/enquete`, `/anuncio` e `/lembrete`"
             ),
             inline=False
         )

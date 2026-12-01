@@ -23,10 +23,16 @@ Bot completo para Discord em Python, desenvolvido com arquitetura modular de **C
   - Cálculo exato da evolução do Server Booster: distintivo atual, próximo nível, dias restantes e barra de progresso.
 
 - **Moderação Completa & Auditoria:**
-  - `/ban`, `/unban`, `/kick`, `/mute` (Timeout oficial do Discord), `/unmute`, `/setimg`, `/minhasimagens`.
-  - Sistema de advertências (`/warn`, `/warns`, `/unwarn`).
-  - Canal de registros e auditoria da Staff (`/setlogs`).
-  - Limpeza em massa (`/clear`).
+  - `/ban`, `/ban_id`, `/softban`, `/unban`, `/kick`, `/mute` (Timeout oficial do Discord), `/unmute`, `/setimg`, `/minhasimagens`.
+  - Sistema de advertências (`/warn`, `/warns`, `/unwarn`, `/limpar_warns`).
+  - Canal de registros e auditoria automática de eventos (`/setlogs`, `/logs_config`).
+  - Limpeza em massa (`/clear`) e recriação de canal (`/nuke`).
+
+- **Administração Avançada & Segurança:**
+  - `/lockserver` e `/unlockserver` para lockdown de emergência em todos os canais.
+  - `/cargo_todos` para adicionar ou remover cargo em massa (todos, humanos ou bots).
+  - `/mover_call` e `/desconectar_call` para gestão de canais de voz em lote, além de `/say`.
+  - `/antiraid` para proteção automática Anti-Bot, Anti-Nuke, Anti-Mass Join e idade mínima de conta.
 
 - **Gestão de Canais & Suporte:**
   - `/lock` e `/unlock` para trancar/destrancar canais de texto.
@@ -53,25 +59,23 @@ Bot completo para Discord em Python, desenvolvido com arquitetura modular de **C
 - **Utilidades & Engajamento (`/enquete`, `/anuncio`, `/lembrete`):**
   - Enquetes em tempo real com barras de porcentagem, criador de anúncios via Modal e lembretes agendados.
 
-- **Diversão & Mini-Games (`/velha`, `/ppt`, `/ship`, `/8ball`, `/dado`, `/moeda`):**
-  - Jogo da Velha 3x3 em botões, Pedra-Papel-Tesoura secreto, medidor de compatibilidade, Bola 8, dados RPG e Cara ou Coroa.
-
 ---
 
 ## Estrutura do Projeto
 
 ```text
 ├── cogs/                  # Módulos independentes do bot
+│   ├── admin.py           # Administração avançada (/nuke, /ban_id, /softban, /lockserver, /cargo_todos, /mover_call)
+│   ├── antiraid.py        # Proteção Anti-Raid, Anti-Bot e Anti-Nuke (/antiraid)
 │   ├── api_server.py      # API Web e WebSocket da Cypher X Dashboard
 │   ├── automod.py         # Regras nativas do AutoMod do Discord
 │   ├── canais.py          # Controle de canais (/lock, /unlock, /slowmode)
 │   ├── cargos.py          # Criação e gestão interativa de cargos (/cargos, /setcargo)
 │   ├── chat_ia.py         # Conversação inteligente com Google Gemini (/ia, /personagem)
 │   ├── custom_bot.py      # Customização de avatar, banner e nome do bot
-│   ├── diversao.py        # Mini-games (/velha, /ppt) e diversão (/ship, /8ball, /dado, /moeda)
 │   ├── info.py            # Informações detalhadas de perfil, badges e servidor
 │   ├── j2c.py             # Salas de voz temporárias Join to Create (/j2c_configurar, /call)
-│   ├── logs.py            # Canal oficial de auditoria e registros da Staff
+│   ├── logs.py            # Auditoria e logs automáticos de eventos (/setlogs, /logs_config)
 │   ├── moderacao.py       # Punições (/ban, /kick, /mute via Timeout oficial)
 │   ├── painel.py          # Central interativa de ajuda (/ajuda, /cores)
 │   ├── permissoes.py      # Painel de permissões por cargo (/staff)
