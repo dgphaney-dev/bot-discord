@@ -146,6 +146,12 @@ class MenuPainel(discord.ui.Select):
                 emoji="☑️",
                 value="verificacao"
             ),
+            discord.SelectOption(
+                label="Migração de Equipe (/migracao_configurar)",
+                description="Painel e formulário para recrutamento/migração de staff",
+                emoji="✈️",
+                value="migracao"
+            ),
         ]
         super().__init__(
             placeholder="Selecione uma categoria para explorar os comandos...",
@@ -197,7 +203,8 @@ class MenuPainel(discord.ui.Select):
                     "• 🎉 **Sorteios & J2C:** `/sorteio`, `/j2c_configurar`, `/call`\n"
                     "• 📊 **Utilidades:** `/enquete`, `/anuncio` e `/lembrete`\n"
                     "• 📸 **Instagram:** `/insta` e `/insta_configurar`\n"
-                    "• ☑️ **Verificação:** `/verificacao_configurar` e `/verificacao_painel`"
+                    "• ☑️ **Verificação:** `/verificacao_configurar` e `/verificacao_painel`\n"
+                    "• ✈️ **Migração:** `/migracao_configurar` e `/migracao_painel`"
                 ),
                 inline=False
             )
@@ -565,6 +572,24 @@ class MenuPainel(discord.ui.Select):
             )
             embed_resposta.set_footer(text="Permissão necessária: Gerenciar Servidor ou Cargo de Staff")
 
+        elif opcao == "migracao":
+            embed_resposta = discord.Embed(
+                title="✈️  SISTEMA DE MIGRAÇÃO DE EQUIPE V2",
+                description="Painel configurável para receber e analisar pedidos de migração de staff.\n──────────────────────────────────────────────",
+                color=0xFF00D4
+            )
+            embed_resposta.add_field(
+                name="⚙️  Configurar & Publicar",
+                value=(
+                    "```fix\n/migracao_configurar\n```\n"
+                    "• Edite **título, texto, banner, botão, rodapé, cargos** e **canal de logs**\n"
+                    "• `/migracao_painel` — Publica o painel V2 com botão `Abrir Ticket` + formulário Modal\n"
+                    "• **No canal privado:** botões de **Assumir (`🙋`)**, **Aprovar (`✅`)**, **Recusar (`❌`)**, **Transcript (`📝`)** e **Fechar (`🔒`)**"
+                ),
+                inline=False
+            )
+            embed_resposta.set_footer(text="Permissão necessária: Gerenciar Servidor ou Cargo de Staff")
+
         if embed_resposta:
             if interaction.guild and interaction.guild.icon:
                 embed_resposta.set_thumbnail(url=interaction.guild.icon.url)
@@ -629,7 +654,8 @@ class Painel(commands.Cog):
                 "• 🎉 **Sorteios & J2C:** `/sorteio`, `/j2c_configurar`, `/call`\n"
                 "• 📊 **Utilidades:** `/enquete`, `/anuncio` e `/lembrete`\n"
                 "• 📸 **Instagram:** `/insta` e `/insta_configurar`\n"
-                "• ☑️ **Verificação:** `/verificacao_configurar` e `/verificacao_painel`"
+                "• ☑️ **Verificação:** `/verificacao_configurar` e `/verificacao_painel`\n"
+                "• ✈️ **Migração:** `/migracao_configurar` e `/migracao_painel`"
             ),
             inline=False
         )

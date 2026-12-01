@@ -65,6 +65,9 @@ Bot completo para Discord em Python, desenvolvido com arquitetura modular de **C
 - **Verificação V2 (`/verificacao_configurar`, `/verificacao_painel`):**
   - Painel configurável (título, banner, cor, cargos e lista de verificadores) que abre canal privado exclusivo com aprovação automática de cargo e logs sem vazar provas.
 
+- **Migração de Equipe V2 (`/migracao_configurar`, `/migracao_painel`):**
+  - Painel configurável com botão `Abrir Ticket`, formulário Modal (servidor de origem, cargos, experiência e provas) e análise com aprovação/recusa e logs.
+
 ---
 
 ## Estrutura do Projeto
@@ -83,6 +86,7 @@ Bot completo para Discord em Python, desenvolvido com arquitetura modular de **C
 │   ├── insta.py           # Feed estilo Instagram com curtidas, comentários e remoção
 │   ├── j2c.py             # Salas de voz temporárias Join to Create (/j2c_configurar, /call)
 │   ├── logs.py            # Auditoria e logs automáticos de eventos (/setlogs, /logs_config)
+│   ├── migracao.py        # Sistema de migração de equipe V2 com formulário (/migracao_configurar)
 │   ├── moderacao.py       # Punições (/ban, /kick, /mute via Timeout oficial)
 │   ├── painel.py          # Central interativa de ajuda (/ajuda, /cores)
 │   ├── permissoes.py      # Painel de permissões por cargo (/staff)
