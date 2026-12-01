@@ -1,8 +1,8 @@
 import discord
 from discord import app_commands
 from discord.ext import commands
-from config import Cores, TEMPO_DELETE_ERRO, VIP_CORES, obter_prefixo_salvo
-from utils.helpers import enviar_resposta, tentar_deletar_mensagem
+from config import Cores, VIP_CORES
+from utils.helpers import responder_interacao
 
 
 class MenuPainel(discord.ui.Select):
@@ -15,92 +15,92 @@ class MenuPainel(discord.ui.Select):
                 value="inicio"
             ),
             discord.SelectOption(
-                label="Banimento (Ban/Unban)",
+                label="Banimento (/ban, /unban)",
                 description="Comandos para banir e desbanir membros",
                 emoji="🔨",
                 value="ban"
             ),
             discord.SelectOption(
-                label="Expulsão (Kick)",
+                label="Expulsão (/kick)",
                 description="Comando para expulsar membros do servidor",
                 emoji="👢",
                 value="kick"
             ),
             discord.SelectOption(
-                label="Silenciamento (Mute/Unmute)",
-                description="Comandos para silenciar e remover silêncio",
+                label="Silenciamento (/mute, /unmute)",
+                description="Timeout oficial do Discord para silenciar",
                 emoji="🔇",
                 value="mute"
             ),
             discord.SelectOption(
-                label="Limpeza de Chat (Clear)",
+                label="Limpeza de Chat (/clear)",
                 description="Comandos de remoção de mensagens em massa",
                 emoji="🧹",
                 value="purge"
             ),
             discord.SelectOption(
-                label="Gestão de Cargos",
+                label="Gestão de Cargos (/cargos, /setcargo)",
                 description="Criar e atribuir cargos interativamente",
                 emoji="🏷️",
                 value="cargos"
             ),
             discord.SelectOption(
                 label="Aparência do Bot",
-                description="Alterar nome e avatar do bot",
+                description="Alterar nome, avatar e banner do bot",
                 emoji="⚙️",
                 value="customizacao"
             ),
             discord.SelectOption(
-                label="Sistema VIP",
+                label="Sistema VIP (/vip)",
                 description="Painel exclusivo e vantagens VIP",
                 emoji="💎",
                 value="vip"
             ),
             discord.SelectOption(
-                label="Permissões por Cargos",
+                label="Permissões por Cargos (/staff)",
                 description="Configurar cargos para cada comando/módulo",
                 emoji="🛡️",
                 value="permissoes"
             ),
             discord.SelectOption(
-                label="Inteligência Artificial (Gemini)",
-                description="Conversar com o bot no estilo ChatGPT com respostas curtas",
+                label="Inteligência Artificial (/ia)",
+                description="Conversar com a IA com respostas curtas",
                 emoji="🤖",
                 value="ia"
             ),
             discord.SelectOption(
-                label="Advertências (Warns)",
-                description="Aplicar, listar e remover advertências de membros",
+                label="Advertências (/warn, /warns)",
+                description="Aplicar, listar e remover advertências",
                 emoji="⚠️",
                 value="warns"
             ),
             discord.SelectOption(
-                label="Gestão de Canais",
-                description="Trancar canais (lock/unlock) e modo lento",
+                label="Gestão de Canais (/lock, /unlock)",
+                description="Trancar canais e definir modo lento",
                 emoji="🔒",
                 value="canais"
             ),
             discord.SelectOption(
-                label="Sistema de Tickets",
+                label="Sistema de Tickets (/painelticket)",
                 description="Painel de suporte e atendimento privado",
                 emoji="🎟️",
                 value="tickets"
             ),
             discord.SelectOption(
                 label="Boas-Vindas & Auto-Role",
-                description="Canal de entrada e cargo automático para novos membros",
+                description="Canal de entrada e cargo automático",
                 emoji="👋",
                 value="welcome"
             ),
             discord.SelectOption(
-                label="Auditoria & Logs",
-                description="Canal oficial para registros e histórico da Staff",
+                label="Auditoria & Logs (/setlogs)",
+                description="Canal oficial para registros da Staff",
                 emoji="📋",
                 value="logs"
             ),
             discord.SelectOption(
-                label="Informações & Perfil",
-                description="Consultar userinfo, serverinfo, avatar, banner e booster",
+                label="Informações & Perfil (/userinfo)",
+                description="Consultar userinfo, serverinfo, avatar e banner",
                 emoji="👤",
                 value="info"
             ),
@@ -114,8 +114,6 @@ class MenuPainel(discord.ui.Select):
         )
 
     async def callback(self, interaction: discord.Interaction):
-        prefixo_atual = getattr(interaction.client, "custom_prefix", None) or obter_prefixo_salvo()
-        PREFIXO = prefixo_atual
         opcao = self.values[0]
         embed_resposta = None
 
@@ -124,67 +122,56 @@ class MenuPainel(discord.ui.Select):
                 title="⚡  CENTRAL DE COMANDOS & AJUDA",
                 description=(
                     f"> Olá {interaction.user.mention}, seja muito bem-vindo à central oficial de ajuda!\n"
-                    f"> Todos os comandos funcionam por **Slash (`/`)** e por prefixo (`{prefixo_atual}`).\n\n"
+                    "> Todos os comandos utilizam exclusivamente **Slash Commands (`/`)**.\n\n"
                     "⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯"
                 ),
                 color=Cores.INFO
             )
             embed_resposta.set_author(name=f"Central de Ajuda • {interaction.guild.name}", icon_url=interaction.guild.icon.url if interaction.guild.icon else None)
-            if interaction.guild.icon:
-                embed_resposta.set_thumbnail(url=interaction.guild.icon.url)
             embed_resposta.add_field(
                 name="📁  Categorias do Sistema",
                 value=(
-                    "• 🔨 **Banimento:** Punições e desbanimentos (`/ban`, `/unban`)\n"
-                    "• 🔇 **Silenciamento:** Timeout oficial do Discord (`/mute`, `/unmute`)\n"
-                    "• 🧹 **Limpeza:** Remoção de mensagens em lote (`/clear`)\n"
-                    "• ⚠️ **Advertências:** Registro e histórico de warns (`/warn`, `/warns`)\n"
-                    "• 🔒 **Canais:** Trancar (`/lock`), liberar (`/unlock`) e `/slowmode`\n"
-                    "• 🎟️ **Tickets:** Atendimento privado interativo (`/painelticket`)\n"
-                    "• 👋 **Boas-Vindas:** Canal de entrada e auto-cargo (`/setwelcome`)\n"
-                    "• 📋 **Auditoria:** Canal de registros da Staff (`/setlogs`)\n"
-                    "• 🏷️ **Cargos:** Criação via Modal e gestão (`/cargos`, `/setcargo`)\n"
-                    "• ⚙️ **Aparência:** Avatar, banner, nome e prefixo (`/avatar_bot`, `/setprefix`)\n"
-                    "• 💎 **VIP:** Painel com calls, cargos e amigos (`/vip`)\n"
-                    "• 🛡️ **Permissões:** Cargos personalizados por módulo (`/staff`)\n"
-                    "• 🤖 **Inteligência Artificial:** Converse via `/ia` ou menção"
+                    "• 🔨 **Banimento:** `/ban` e `/unban`\n"
+                    "• 🔇 **Silenciamento:** Timeout oficial (`/mute`, `/unmute`)\n"
+                    "• 🧹 **Limpeza:** Remoção em lote (`/clear`)\n"
+                    "• ⚠️ **Advertências:** `/warn`, `/warns` e `/unwarn`\n"
+                    "• 🔒 **Canais:** `/lock`, `/unlock` e `/slowmode`\n"
+                    "• 🎟️ **Tickets:** Atendimento privado (`/painelticket`)\n"
+                    "• 👋 **Boas-Vindas:** `/setwelcome` e `/setautorole`\n"
+                    "• 📋 **Auditoria:** Canal de logs (`/setlogs`)\n"
+                    "• 🏷️ **Cargos:** `/cargos` e `/setcargo`\n"
+                    "• ⚙️ **Aparência:** `/avatar_bot`, `/banner_bot` e `/nome_bot`\n"
+                    "• 💎 **VIP:** `/vip`, `/painelvip`, `/setvip` e `/removervip`\n"
+                    "• 🛡️ **Permissões:** `/staff`, `/setperm` e `/remperm`\n"
+                    "• 🤖 **Inteligência Artificial:** `/ia` ou menção `@Cypher`"
                 ),
                 inline=False
             )
-            embed_resposta.set_footer(text=f"{interaction.guild.name} • Slash (/) e Prefixo: {prefixo_atual}", icon_url=interaction.user.display_avatar.url)
+            embed_resposta.set_footer(text=f"{interaction.guild.name} • 100% Slash Commands (/)", icon_url=interaction.user.display_avatar.url)
             embed_resposta.timestamp = discord.utils.utcnow()
 
         elif opcao == "ban":
             embed_resposta = discord.Embed(
                 title="🔨  MODERAÇÃO: BANIMENTO",
-                description=(
-                    "Mantenha o servidor protegido aplicando punições severas a infratores.\n"
-                    "──────────────────────────────────────────────"
-                ),
+                description="Mantenha o servidor protegido aplicando punições severas a infratores.\n──────────────────────────────────────────────",
                 color=Cores.ERRO
             )
             embed_resposta.add_field(
                 name="🔨  Banir Membro",
-                value=(
-                    f"```fix\n{PREFIXO}ban <@membro> [motivo]\n```"
-                    f"• **Exemplo:** `{PREFIXO}ban @Infrator Divulgação indevida no chat`"
-                ),
+                value="```fix\n/ban membro:@Usuario motivo:...\n```",
                 inline=False
             )
             embed_resposta.add_field(
                 name="🕊️  Desbanir Membro",
-                value=(
-                    f"```fix\n{PREFIXO}unban <ID_do_usuario> [motivo]\n```"
-                    f"• **Exemplo:** `{PREFIXO}unban 123456789012345678 Revisão aprovada`"
-                ),
+                value="```fix\n/unban id_usuario:123456789012345678 motivo:...\n```",
                 inline=False
             )
             embed_resposta.add_field(
                 name="🖼️  Imagens & GIFs de Punição",
                 value=(
-                    f"• `{PREFIXO}setimg ban [link/anexo]` — Seu GIF/imagem próprio de ban\n"
-                    f"• `{PREFIXO}setimg unban [link/anexo]` — Seu GIF/imagem próprio de unban\n"
-                    f"• `{PREFIXO}minhasimagens` — Lista todas as suas imagens salvas"
+                    "• `/setimg tipo:ban` — Seu GIF/imagem próprio de ban\n"
+                    "• `/setimg tipo:unban` — Seu GIF/imagem próprio de unban\n"
+                    "• `/minhasimagens` — Lista todas as suas imagens salvas"
                 ),
                 inline=False
             )
@@ -193,90 +180,58 @@ class MenuPainel(discord.ui.Select):
         elif opcao == "kick":
             embed_resposta = discord.Embed(
                 title="👢  MODERAÇÃO: EXPULSÃO (KICK)",
-                description=(
-                    "Remova membros que descumprem as regras, respeitando a hierarquia de cargos.\n"
-                    "──────────────────────────────────────────────"
-                ),
+                description="Remova membros que descumprem as regras, respeitando a hierarquia de cargos.\n──────────────────────────────────────────────",
                 color=Cores.AVISO
             )
             embed_resposta.add_field(
                 name="👢  Expulsar Membro",
-                value=(
-                    f"```fix\n{PREFIXO}kick <@membro> [motivo]\n```"
-                    f"• **Aliases:** `{PREFIXO}expulsar`\n"
-                    f"• **Exemplo:** `{PREFIXO}kick @Infrator Desrespeito às regras do canal`"
-                ),
-                inline=False
-            )
-            embed_resposta.add_field(
-                name="👑  Regras de Hierarquia",
-                value=(
-                    "• Não é possível expulsar Administradores ou Donos.\n"
-                    "• O moderador não pode expulsar quem tiver cargo igual ou superior.\n"
-                    "• O bot precisa ter cargo acima do membro a ser expulso."
-                ),
+                value="```fix\n/kick membro:@Usuario motivo:...\n```",
                 inline=False
             )
             embed_resposta.add_field(
                 name="🖼️  Imagens & GIFs de Expulsão",
-                value=f"• `{PREFIXO}setimg kick [link/anexo]` — Seu GIF/imagem próprio de kick",
+                value="• `/setimg tipo:kick` — Seu GIF/imagem próprio de kick",
                 inline=False
             )
             embed_resposta.set_footer(text="Permissão necessária: Expulsar Membros ou Cargo Autorizado")
 
         elif opcao == "mute":
             embed_resposta = discord.Embed(
-                title="🔇  MODERAÇÃO: SILENCIAMENTO (MUTE)",
-                description=(
-                    "Retire temporariamente o acesso de fala e chat de membros bagunceiros.\n"
-                    "──────────────────────────────────────────────"
-                ),
+                title="🔇  MODERAÇÃO: SILENCIAMENTO (TIMEOUT)",
+                description="Utiliza o sistema oficial de Castigo (Timeout) da API do Discord.\n──────────────────────────────────────────────",
                 color=Cores.MODERACAO
             )
             embed_resposta.add_field(
                 name="🔇  Silenciar Membro",
-                value=(
-                    f"```fix\n{PREFIXO}mute <@membro> <tempo> [motivo]\n```"
-                    f"• **Exemplo:** `{PREFIXO}mute @Membro 30m Flood de mensagens`"
-                ),
+                value="```fix\n/mute membro:@Membro duracao:30m motivo:Flood\n```",
                 inline=False
             )
             embed_resposta.add_field(
                 name="🔊  Desmutar Manualmente",
-                value=(
-                    f"```fix\n{PREFIXO}unmute <@membro>\n```"
-                    f"• **Exemplo:** `{PREFIXO}unmute @Membro`"
-                ),
+                value="```fix\n/unmute membro:@Membro\n```",
                 inline=False
             )
             embed_resposta.add_field(
-                name="⏱️  Formatos de Duração Suportados",
+                name="⏱️  Formatos Suportados (máx. 28d)",
                 value="`s` (segundos)  |  `m` (minutos)  |  `h` (horas)  |  `d` (dias)",
                 inline=True
             )
             embed_resposta.add_field(
                 name="🖼️  GIFs de Mute",
-                value=f"`{PREFIXO}setimg mute` / `{PREFIXO}setimg unmute`",
+                value="`/setimg tipo:mute` / `/setimg tipo:unmute`",
                 inline=True
             )
-            embed_resposta.set_footer(text="Permissão necessária: Gerenciar Cargos ou Cargo Autorizado")
+            embed_resposta.set_footer(text="Permissão necessária: Moderar Membros ou Cargo Autorizado")
 
         elif opcao == "purge":
             embed_resposta = discord.Embed(
                 title="🧹  UTILITÁRIOS: LIMPEZA DE CHAT",
-                description=(
-                    "Apague mensagens em massa para manter os canais organizados.\n"
-                    "──────────────────────────────────────────────"
-                ),
+                description="Apague mensagens em massa para manter os canais organizados.\n──────────────────────────────────────────────",
                 color=Cores.INFO
             )
             embed_resposta.add_field(
                 name="🧹  Limpar Mensagens",
-                value=(
-                    f"```fix\n{PREFIXO}clear <quantidade>\n```"
-                    f"• **Aliases:** `{PREFIXO}limpar`, `{PREFIXO}clean`\n"
-                    f"• **Exemplo:** `{PREFIXO}clear 50` *(apaga as últimas 50 mensagens)*"
-                ),
+                value="```fix\n/clear quantidade:50\n```• Apaga até 500 mensagens recentes (últimos 14 dias).",
                 inline=False
             )
             embed_resposta.set_footer(text="Permissão necessária: Gerenciar Mensagens")
@@ -284,26 +239,17 @@ class MenuPainel(discord.ui.Select):
         elif opcao == "cargos":
             embed_resposta = discord.Embed(
                 title="🏷️  GERENCIAMENTO: SISTEMA DE CARGOS",
-                description=(
-                    "Crie cargos com interface moderna ou atribua cargos a membros facilmente.\n"
-                    "──────────────────────────────────────────────"
-                ),
+                description="Crie cargos com interface moderna ou atribua cargos a membros facilmente.\n──────────────────────────────────────────────",
                 color=Cores.SUCESSO
             )
             embed_resposta.add_field(
                 name="🎨  Criar Novo Cargo (Modal Interativo)",
-                value=(
-                    f"```fix\n{PREFIXO}cargos\n```"
-                    "• Abre um formulário popup direto no Discord para configurar Nome, Cor e Permissões."
-                ),
+                value="```fix\n/cargos\n```• Abre formulário popup para configurar Nome, Cor e Permissões.",
                 inline=False
             )
             embed_resposta.add_field(
-                name="👤  Atribuir ou Remover Cargo de Membro",
-                value=(
-                    f"```fix\n{PREFIXO}setcargo <@membro>\n```"
-                    "• Abre um menu dropdown interativo com os cargos do servidor para dar ou tirar com 1 clique."
-                ),
+                name="👤  Atribuir ou Remover Cargo",
+                value="```fix\n/setcargo membro:@Membro\n```• Abre seletor interativo para dar ou tirar cargos com 1 clique.",
                 inline=False
             )
             embed_resposta.set_footer(text="Permissão necessária: Gerenciar Cargos")
@@ -311,60 +257,33 @@ class MenuPainel(discord.ui.Select):
         elif opcao == "customizacao":
             embed_resposta = discord.Embed(
                 title="⚙️  CUSTOMIZAÇÃO: APARÊNCIA DO BOT",
-                description=(
-                    "Personalize o visual e a identidade do bot diretamente pelo servidor.\n"
-                    "──────────────────────────────────────────────"
-                ),
+                description="Personalize o visual e a identidade do bot diretamente pelo servidor.\n──────────────────────────────────────────────",
                 color=Cores.AVISO
             )
-            embed_resposta.add_field(
-                name="🖼️  Foto de Perfil (Avatar)",
-                value=f"`{PREFIXO}avatar_bot [link ou anexo]`\n*Define a nova foto do bot instantaneamente.*",
-                inline=False
-            )
-            embed_resposta.add_field(
-                name="🎨  Banner do Perfil",
-                value=f"`{PREFIXO}banner_bot [link ou anexo]`\n*Define o novo banner que aparece no card do bot.*",
-                inline=False
-            )
-            embed_resposta.add_field(
-                name="📛  Nome do Bot",
-                value=f"`{PREFIXO}nome_bot <novo_nome>`\n*Altera o username global do bot no Discord.*",
-                inline=False
-            )
-            embed_resposta.add_field(
-                name="⚡  Prefixo do Bot",
-                value=f"`{PREFIXO}setprefix <novo_prefixo>`\n*Altera o prefixo de comandos e atualiza o status 'Jogando' no perfil.*",
-                inline=False
-            )
-            embed_resposta.set_footer(text="Permissão necessária: Staff / Administrador")
+            embed_resposta.add_field(name="🖼️  Avatar", value="`/avatar_bot` *(envie link ou anexe arquivo direto)*", inline=False)
+            embed_resposta.add_field(name="🎨  Banner", value="`/banner_bot` *(envie link ou anexe arquivo direto)*", inline=False)
+            embed_resposta.add_field(name="📛  Nome do Bot", value="`/nome_bot novo_nome:...`", inline=False)
+            embed_resposta.set_footer(text="Permissão necessária: Administrador")
 
         elif opcao == "vip":
             embed_resposta = discord.Embed(
                 title="💎  VANTAGENS: SISTEMA VIP",
-                description=(
-                    "Painel interativo e benefícios exclusivos para membros VIP.\n"
-                    "──────────────────────────────────────────────"
-                ),
+                description="Painel interativo e benefícios exclusivos para membros VIP.\n──────────────────────────────────────────────",
                 color=discord.Color.from_str("#00E5FF")
             )
             embed_resposta.add_field(
-                name="👑  Painel Interativo VIP",
+                name="👑  Painel do Membro VIP",
                 value=(
-                    f"```fix\n{PREFIXO}vip\n```"
-                    "• **Configurar Cargo:** Abre modal para nome e cor hexadecimal\n"
-                    "• **Ícone do Cargo:** Escolha qualquer emoji do servidor para ser badge\n"
-                    "• **Configurar Call:** Define nome e limite de participantes\n"
-                    "• **Amigos do VIP:** Selecione amigos para compartilhar seu cargo"
+                    "```fix\n/vip\n```"
+                    "• **Configurar Cargo:** Nome, cor hex e ícone\n"
+                    "• **Configurar Call:** Call privada com limite\n"
+                    "• **Amigos do VIP:** Compartilhar cargo com amigos"
                 ),
                 inline=False
             )
             embed_resposta.add_field(
                 name="🛡️  Comandos da Staff (VIP)",
-                value=(
-                    f"• `{PREFIXO}setvip <@membro>` — Abre botões para escolher o VIP\n"
-                    f"• `{PREFIXO}removervip <@membro>` — Revoga o plano VIP do membro"
-                ),
+                value="• `/setvip membro:@Membro`\n• `/removervip membro:@Membro`\n• `/painelvip`",
                 inline=False
             )
             embed_resposta.set_footer(text="Aproveite seus benefícios VIP!")
@@ -372,26 +291,13 @@ class MenuPainel(discord.ui.Select):
         elif opcao == "permissoes":
             embed_resposta = discord.Embed(
                 title="🛡️  SEGURANÇA: PERMISSÕES POR CARGOS",
-                description=(
-                    "Configure quais cargos da sua equipe podem executar cada módulo.\n"
-                    "──────────────────────────────────────────────"
-                ),
+                description="Configure quais cargos da sua equipe podem executar cada módulo.\n──────────────────────────────────────────────",
                 color=Cores.PADRAO
             )
-            embed_resposta.add_field(
-                name="📋  Painel Interativo de Permissões",
-                value=(
-                    f"```fix\n{PREFIXO}permissoes\n```"
-                    "• Escolha o módulo no dropdown e selecione o cargo correspondente."
-                ),
-                inline=False
-            )
+            embed_resposta.add_field(name="📋  Painel Interativo", value="```fix\n/staff\n```", inline=False)
             embed_resposta.add_field(
                 name="⚡  Atalhos Rápidos",
-                value=(
-                    f"• `{PREFIXO}setperm <modulo> <@cargo>` — Vincula cargo ao módulo\n"
-                    f"• `{PREFIXO}remperm <modulo>` — Reseta permissão do módulo"
-                ),
+                value="• `/setperm modulo:... cargo:@Cargo`\n• `/remperm modulo:...`",
                 inline=False
             )
             embed_resposta.set_footer(text="Permissão necessária: Administrador")
@@ -399,229 +305,84 @@ class MenuPainel(discord.ui.Select):
         elif opcao == "ia":
             embed_resposta = discord.Embed(
                 title="🤖  INTELIGÊNCIA ARTIFICIAL (GEMINI)",
-                description=(
-                    "Converse com o bot naturalmente com respostas curtas, descontraídas e sem textão!\n\n"
-                    "✨ **NÃO PRECISA DE PREFIXO!**\n"
-                    "Basta **marcar o bot** ou **responder (reply)** a mensagem dele no chat.\n"
-                    "──────────────────────────────────────────────"
-                ),
+                description="Converse com o bot naturalmente com respostas curtas e diretas!\n──────────────────────────────────────────────",
                 color=Cores.INFO
             )
             embed_resposta.add_field(
-                name="🎭  Personalidade & Personagem",
-                value=(
-                    f"```fix\n{PREFIXO}personagem\n```"
-                    "• Escolha presets como **Aspas**, **Cazé**, **Coringa**, **Dev Nerd** "
-                    "ou crie seu próprio personagem customizado!"
-                ),
+                name="💬  Conversar com a IA",
+                value="```fix\n/ia pergunta:Sua dúvida aqui\n```• Ou mencione `@Cypher` no chat!",
                 inline=False
             )
             embed_resposta.add_field(
-                name="📍  Canais & Memória",
-                value=(
-                    f"• `{PREFIXO}setcanalia #chat` — Torna o canal 100% livre para a IA falar\n"
-                    f"• `{PREFIXO}limparconversa` — Reseta a memória recente da conversa"
-                ),
+                name="🎭  Personalidade & Memória",
+                value="• `/personagem` — Escolha ou crie uma personalidade\n• `/setcanalia` — Configura canal exclusivo\n• `/limparconversa` — Limpa a memória do canal",
                 inline=False
             )
-            embed_resposta.set_footer(text="Powered by Google Gemini • Respostas instantâneas")
+            embed_resposta.set_footer(text="Powered by Google Gemini")
 
         elif opcao == "warns":
             embed_resposta = discord.Embed(
                 title="⚠️  SISTEMA DE ADVERTÊNCIAS (WARNS)",
-                description=(
-                    "Gerencie advertências e histórico disciplinar de membros do servidor.\n"
-                    "──────────────────────────────────────────────"
-                ),
+                description="Gerencie advertências e histórico disciplinar de membros.\n──────────────────────────────────────────────",
                 color=Cores.AVISO
             )
-            embed_resposta.add_field(
-                name="📌  Comando: Advertir Membro",
-                value=(
-                    f"```fix\n{PREFIXO}warn @Membro <motivo>\n```"
-                    "• Registra advertência com ID único e notifica o usuário via DM."
-                ),
-                inline=False
-            )
-            embed_resposta.add_field(
-                name="📋  Comando: Consultar Histórico",
-                value=(
-                    f"```fix\n{PREFIXO}warns [@Membro]\n```"
-                    "• Lista todas as advertências ativas, datas, motivos e moderadores."
-                ),
-                inline=False
-            )
-            embed_resposta.add_field(
-                name="🗑️  Comando: Remover Advertência",
-                value=(
-                    f"```fix\n{PREFIXO}unwarn @Membro [id]\n```"
-                    "• Remove uma advertência específica ou a mais recente caso omitido o ID."
-                ),
-                inline=False
-            )
+            embed_resposta.add_field(name="📌  Advertir", value="`/warn membro:@Membro motivo:...`", inline=False)
+            embed_resposta.add_field(name="📋  Consultar", value="`/warns membro:@Membro`", inline=False)
+            embed_resposta.add_field(name="🗑️  Remover", value="`/unwarn membro:@Membro indice:...`", inline=False)
             embed_resposta.set_footer(text="Permissão necessária: Cargo de Advertências ou Staff")
 
         elif opcao == "canais":
             embed_resposta = discord.Embed(
                 title="🔒  GESTÃO & CONTROLE DE CANAIS",
-                description=(
-                    "Comandos rápidos para controle de fluxo e segurança nos chats de texto.\n"
-                    "──────────────────────────────────────────────"
-                ),
+                description="Comandos rápidos para controle de fluxo e segurança.\n──────────────────────────────────────────────",
                 color=Cores.PADRAO
             )
-            embed_resposta.add_field(
-                name="🔒  Trancar Canal (Lock)",
-                value=(
-                    f"```fix\n{PREFIXO}lock [#canal] [motivo]\n```"
-                    "• Impede membros comuns de enviarem mensagens no canal."
-                ),
-                inline=False
-            )
-            embed_resposta.add_field(
-                name="🔓  Destrancar Canal (Unlock)",
-                value=(
-                    f"```fix\n{PREFIXO}unlock [#canal]\n```"
-                    "• Libera o envio de mensagens novamente para todos os membros."
-                ),
-                inline=False
-            )
-            embed_resposta.add_field(
-                name="⏱️  Modo Lento (Slowmode)",
-                value=(
-                    f"```fix\n{PREFIXO}slowmode <segundos> [#canal]\n```"
-                    "• Define intervalo entre mensagens (ex: `!slowmode 5` ou `0` para desativar)."
-                ),
-                inline=False
-            )
-            embed_resposta.set_footer(text="Permissão necessária: Cargo de Gestão de Canais ou Staff")
+            embed_resposta.add_field(name="🔒  Trancar", value="`/lock canal:#chat motivo:...`", inline=False)
+            embed_resposta.add_field(name="🔓  Destrancar", value="`/unlock canal:#chat`", inline=False)
+            embed_resposta.add_field(name="⏱️  Modo Lento", value="`/slowmode segundos:5 canal:#chat`", inline=False)
+            embed_resposta.set_footer(text="Permissão necessária: Gestão de Canais ou Staff")
 
         elif opcao == "tickets":
             embed_resposta = discord.Embed(
                 title="🎟️  CENTRAL DE TICKETS & ATENDIMENTO",
-                description=(
-                    "Sistema profissional de atendimento privado individualizado com suporte a categorias.\n"
-                    "──────────────────────────────────────────────"
-                ),
+                description="Sistema profissional de atendimento privado.\n──────────────────────────────────────────────",
                 color=Cores.INFO
             )
-            embed_resposta.add_field(
-                name="📩  Enviar Painel de Atendimento",
-                value=(
-                    f"```fix\n{PREFIXO}painelticket\n```"
-                    "• Envia no canal o embed oficial com o botão `Abrir Atendimento`."
-                ),
-                inline=False
-            )
-            embed_resposta.add_field(
-                name="⚙️  Como Funciona",
-                value=(
-                    "• O usuário clica e um canal privado `ticket-nome` é gerado.\n"
-                    "• Apenas o membro e os cargos autorizados de Staff têm acesso.\n"
-                    "• Botão vermelho dentro do ticket encerra e deleta a sala em 5s."
-                ),
-                inline=False
-            )
-            embed_resposta.set_footer(text="Permissão necessária: Cargo de Tickets ou Staff")
+            embed_resposta.add_field(name="📩  Enviar Painel", value="```fix\n/painelticket\n```", inline=False)
+            embed_resposta.set_footer(text="Permissão necessária: Tickets ou Staff")
 
         elif opcao == "welcome":
             embed_resposta = discord.Embed(
                 title="👋  BOAS-VINDAS & AUTO-ROLE",
-                description=(
-                    "Recepcione novos membros automaticamente e defina cargo inicial de entrada.\n"
-                    "──────────────────────────────────────────────"
-                ),
+                description="Recepcione novos membros e defina cargo automático.\n──────────────────────────────────────────────",
                 color=Cores.SUCESSO
             )
-            embed_resposta.add_field(
-                name="👋  Canal de Boas-Vindas",
-                value=(
-                    f"```fix\n{PREFIXO}setwelcome [#canal]\n```"
-                    "• Define o canal onde o bot dará as boas-vindas com embed e avatar."
-                ),
-                inline=False
-            )
-            embed_resposta.add_field(
-                name="🏷️  Cargo Automático (Auto-Role)",
-                value=(
-                    f"```fix\n{PREFIXO}setautorole [@Cargo]\n```"
-                    "• Novos membros recebem este cargo instantaneamente ao entrar (ou passe sem cargo para desativar)."
-                ),
-                inline=False
-            )
-            embed_resposta.set_footer(text="Permissão necessária: Cargo de Boas-Vindas ou Staff")
+            embed_resposta.add_field(name="👋  Boas-Vindas", value="`/setwelcome canal:#boas-vindas`", inline=False)
+            embed_resposta.add_field(name="🏷️  Auto-Role", value="`/setautorole cargo:@Membro` *(vazio para desativar)*", inline=False)
+            embed_resposta.set_footer(text="Permissão necessária: Boas-Vindas ou Staff")
 
         elif opcao == "logs":
             embed_resposta = discord.Embed(
                 title="📋  AUDITORIA & LOGS DE STAFF",
-                description=(
-                    "Monitore todas as ações administrativas executadas pela moderação em tempo real.\n"
-                    "──────────────────────────────────────────────"
-                ),
+                description="Monitore ações administrativas da moderação em tempo real.\n──────────────────────────────────────────────",
                 color=Cores.INFO
             )
-            embed_resposta.add_field(
-                name="📋  Definir Canal de Registros",
-                value=(
-                    f"```fix\n{PREFIXO}setlogs [#canal]\n```"
-                    "• Define o canal onde todos os relatórios de auditoria serão postados."
-                ),
-                inline=False
-            )
-            embed_resposta.add_field(
-                name="⚡  Ações Monitoradas Automaticamente",
-                value=(
-                    "• Banimentos e desbanimentos\n"
-                    "• Silenciamentos (Mute e Unmute)\n"
-                    "• Expulsões (Kick)\n"
-                    "• Advertências (Warn e Unwarn)\n"
-                    "• Trancamento e liberação de canais (Lock / Unlock)\n"
-                    "• Concessão e expiração automática de VIPs"
-                ),
-                inline=False
-            )
-            embed_resposta.set_footer(text="Permissão necessária: Cargo de Logs ou Staff")
+            embed_resposta.add_field(name="📋  Canal de Logs", value="`/setlogs canal:#logs`", inline=False)
+            embed_resposta.set_footer(text="Permissão necessária: Logs ou Staff")
 
         elif opcao == "info":
             embed_resposta = discord.Embed(
                 title="👤  INFORMAÇÕES DE USUÁRIO & SERVIDOR",
-                description=(
-                    "Consulte perfis completos, badges do Discord, tempo de booster e estatísticas do servidor.\n"
-                    "──────────────────────────────────────────────"
-                ),
+                description="Consulte perfis completos, badges, booster e estatísticas.\n──────────────────────────────────────────────",
                 color=Cores.INFO
             )
-            embed_resposta.add_field(
-                name="👤  Perfil Completo & Badges (Userinfo)",
-                value=(
-                    f"```fix\n{PREFIXO}userinfo [@Membro]\n```"
-                    "• **Distintivos:** Todas as Badges do Discord, Nitro, Bot e VIPs.\n"
-                    "• **Booster:** Tempo impulsionando, nível do distintivo, barra de evolução e quanto tempo falta para o próximo nível upar!\n"
-                    "• **Presença:** Status, dispositivos (PC/Celular), Spotify e Jogos.\n"
-                    "• **Servidor:** Posição de entrada, data de criação e cargos."
-                ),
-                inline=False
-            )
-            embed_resposta.add_field(
-                name="🏰  Estatísticas do Servidor (Serverinfo)",
-                value=(
-                    f"```fix\n{PREFIXO}serverinfo\n```"
-                    "• Total de membros, bots, canais, cargos, emojis, nível de boost e dono."
-                ),
-                inline=False
-            )
-            embed_resposta.add_field(
-                name="🖼️  Avatar & Banner",
-                value=(
-                    f"• `{PREFIXO}avatar [@Membro]` — Ver e baixar foto de perfil em 1024px\n"
-                    f"• `{PREFIXO}userbanner [@Membro]` — Ver e baixar banner do perfil em HD"
-                ),
-                inline=False
-            )
+            embed_resposta.add_field(name="👤  Perfil & Badges", value="`/userinfo` *(por menção ou `id_usuario`)*", inline=False)
+            embed_resposta.add_field(name="🏰  Servidor", value="`/serverinfo`", inline=False)
+            embed_resposta.add_field(name="🖼️  Avatar & Banner", value="`/avatar`  |  `/userbanner`", inline=False)
             embed_resposta.set_footer(text="Comandos públicos disponíveis para todos os membros")
 
         if embed_resposta:
-            if interaction.guild.icon:
+            if interaction.guild and interaction.guild.icon:
                 embed_resposta.set_thumbnail(url=interaction.guild.icon.url)
             await interaction.response.edit_message(embed=embed_resposta)
 
@@ -639,65 +400,56 @@ class Painel(commands.Cog):
     async def cog_load(self):
         self.bot.add_view(PainelView())
 
-    @commands.hybrid_command(
+    @app_commands.command(
         name="ajuda",
-        aliases=["painel", "help"],
         description="Abre a central interativa de ajuda e comandos do servidor."
     )
-    @commands.guild_only()
-    async def painel(self, ctx):
-        """Envia o painel interativo de ajuda e comandos no chat."""
-        await tentar_deletar_mensagem(ctx)
-        prefixo_atual = getattr(self.bot, "custom_prefix", None) or obter_prefixo_salvo()
-
+    @app_commands.guild_only()
+    async def ajuda(self, interaction: discord.Interaction):
         embed = discord.Embed(
             title="⚡  CENTRAL DE COMANDOS & AJUDA",
             description=(
-                f"> Olá {ctx.author.mention}, seja muito bem-vindo à central oficial de comandos!\n"
-                f"> Todos os comandos funcionam por **Slash (`/`)** e por prefixo (`{prefixo_atual}`).\n\n"
+                f"> Olá {interaction.user.mention}, seja muito bem-vindo à central oficial de comandos!\n"
+                "> Todos os comandos funcionam exclusivamente via **Slash Commands (`/`)**.\n\n"
                 "⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯"
             ),
             color=Cores.INFO
         )
-        embed.set_author(name=f"Central de Ajuda • {ctx.guild.name}", icon_url=ctx.guild.icon.url if ctx.guild.icon else None)
-        if ctx.guild.icon:
-            embed.set_thumbnail(url=ctx.guild.icon.url)
+        embed.set_author(name=f"Central de Ajuda • {interaction.guild.name}", icon_url=interaction.guild.icon.url if interaction.guild.icon else None)
+        if interaction.guild.icon:
+            embed.set_thumbnail(url=interaction.guild.icon.url)
         embed.add_field(
             name="📁  Categorias do Sistema",
             value=(
-                "• 🔨 **Banimento:** Punições e desbanimentos (`/ban`, `/unban`)\n"
-                "• 🔇 **Silenciamento:** Timeout oficial do Discord (`/mute`, `/unmute`)\n"
-                "• 🧹 **Limpeza:** Remoção de mensagens em lote (`/clear`)\n"
-                "• ⚠️ **Advertências:** Registro e histórico de warns (`/warn`, `/warns`)\n"
-                "• 🔒 **Canais:** Trancar (`/lock`), liberar (`/unlock`) e `/slowmode`\n"
-                "• 🎟️ **Tickets:** Atendimento privado interativo (`/painelticket`)\n"
-                "• 👋 **Boas-Vindas:** Canal de entrada e auto-cargo (`/setwelcome`)\n"
-                "• 📋 **Auditoria:** Canal de registros da Staff (`/setlogs`)\n"
-                "• 🏷️ **Cargos:** Criação via Modal e gestão (`/cargos`, `/setcargo`)\n"
-                "• ⚙️ **Aparência:** Avatar, banner, nome e prefixo (`/avatar_bot`, `/setprefix`)\n"
-                "• 💎 **VIP:** Painel com calls, cargos e amigos (`/vip`)\n"
-                "• 🛡️ **Permissões:** Cargos personalizados por módulo (`/staff`)\n"
-                "• 🤖 **Inteligência Artificial:** Converse via `/ia` ou menção"
+                "• 🔨 **Banimento:** `/ban` e `/unban`\n"
+                "• 🔇 **Silenciamento:** Timeout oficial (`/mute`, `/unmute`)\n"
+                "• 🧹 **Limpeza:** Remoção em lote (`/clear`)\n"
+                "• ⚠️ **Advertências:** `/warn`, `/warns` e `/unwarn`\n"
+                "• 🔒 **Canais:** `/lock`, `/unlock` e `/slowmode`\n"
+                "• 🎟️ **Tickets:** Atendimento privado (`/painelticket`)\n"
+                "• 👋 **Boas-Vindas:** `/setwelcome` e `/setautorole`\n"
+                "• 📋 **Auditoria:** Canal de logs (`/setlogs`)\n"
+                "• 🏷️ **Cargos:** `/cargos` e `/setcargo`\n"
+                "• ⚙️ **Aparência:** `/avatar_bot`, `/banner_bot` e `/nome_bot`\n"
+                "• 💎 **VIP:** `/vip`, `/painelvip`, `/setvip` e `/removervip`\n"
+                "• 🛡️ **Permissões:** `/staff`, `/setperm` e `/remperm`\n"
+                "• 🤖 **Inteligência Artificial:** `/ia` ou menção `@Cypher`"
             ),
             inline=False
         )
-        embed.set_footer(text=f"{ctx.guild.name} • Slash (/) e Prefixo: {prefixo_atual}", icon_url=ctx.author.display_avatar.url)
+        embed.set_footer(text=f"{interaction.guild.name} • 100% Slash Commands (/)", icon_url=interaction.user.display_avatar.url)
         embed.timestamp = discord.utils.utcnow()
 
-        await enviar_resposta(ctx, embed=embed, view=PainelView(), ephemeral=True, delete_after=180)
+        await responder_interacao(interaction, embed=embed, view=PainelView(), ephemeral=True)
 
-    @commands.hybrid_command(
+    @app_commands.command(
         name="cores",
-        aliases=["paleta", "cor"],
         description="Exibe a paleta atual de cores configurada para os embeds."
     )
-    @commands.guild_only()
+    @app_commands.guild_only()
     @app_commands.default_permissions(administrator=True)
-    @commands.has_permissions(administrator=True)
-    async def cores(self, ctx):
-        """Exibe a paleta atual de cores configurada para os embeds."""
-        await tentar_deletar_mensagem(ctx)
-
+    @app_commands.checks.has_permissions(administrator=True)
+    async def cores(self, interaction: discord.Interaction):
         embed = discord.Embed(
             title="🎨  PALETA DE CORES DOS EMBEDS",
             description=(
@@ -722,7 +474,7 @@ class Painel(commands.Cog):
             inline=False
         )
         embed.set_footer(text="Para alterar qualquer cor, edite as variáveis COR_EMBED_* no arquivo .env!")
-        await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=30)
+        await responder_interacao(interaction, embed=embed, ephemeral=True)
 
 
 async def setup(bot):

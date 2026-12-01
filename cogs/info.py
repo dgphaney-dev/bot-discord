@@ -5,8 +5,8 @@ from typing import Optional
 import discord
 from discord import app_commands
 from discord.ext import commands
-from config import Cores, TEMPO_DELETE_ERRO
-from utils.helpers import enviar_resposta, tentar_deletar_mensagem
+from config import Cores
+from utils.helpers import responder_interacao
 
 ARQUIVO_MAPA_BADGES = Path(__file__).resolve().parent.parent / "data" / "badges_map.json"
 
@@ -69,7 +69,6 @@ MARCOS_BOOSTER = [
 
 
 def gerar_barra_progresso(porcentagem: float, tamanho: int = 10) -> str:
-    """Gera uma barra de progresso visual em texto."""
     clamped = max(0.0, min(100.0, porcentagem))
     preenchidos = int((clamped / 100.0) * tamanho)
     vazios = tamanho - preenchidos
@@ -77,8 +76,6 @@ def gerar_barra_progresso(porcentagem: float, tamanho: int = 10) -> str:
 
 
 class ViewLinksPerfil(discord.ui.View):
-    """Botões de atalho para abrir Avatar e Banner no navegador."""
-
     def __init__(self, avatar_url: str, banner_url: str | None = None):
         super().__init__(timeout=120)
         self.add_item(discord.ui.Button(label="Ver Avatar HD", url=avatar_url, emoji="🖼️"))
@@ -93,24 +90,25 @@ class Info(commands.Cog):
         self.bot = bot
         self.mapa_badges = carregar_mapa_badges()
 
-    async def resolver_usuario(self, ctx, entrada: str | None):
+    async def resolver_usuario(self, interaction: discord.Interaction, usuario_membro: Optional[discord.Member], id_usuario: Optional[str]):
         """
         Localiza e retorna (objeto_usuario, esta_no_servidor).
-        Aceita: ID puro, Menção (<@ID>), Username/Tag ou None (autor).
+        Prioriza o membro selecionado no Slash Command ou o ID informado.
         """
-        if not entrada:
-            return ctx.author, True
+        if usuario_membro is not None:
+            return usuario_membro, True
 
-        texto = entrada.strip()
-        limpo = texto.replace("<@", "").replace(">", "").replace("!", "")
+        if not id_usuario:
+            return interaction.user, True
 
+        limpo = id_usuario.strip().replace("<@", "").replace(">", "").replace("!", "")
         if limpo.isdigit():
             user_id = int(limpo)
-            membro = ctx.guild.get_member(user_id)
+            membro = interaction.guild.get_member(user_id)
             if membro:
                 return membro, True
             try:
-                membro = await ctx.guild.fetch_member(user_id)
+                membro = await interaction.guild.fetch_member(user_id)
                 if membro:
                     return membro, True
             except Exception:
@@ -122,46 +120,37 @@ class Info(commands.Cog):
             except Exception:
                 pass
 
-        try:
-            membro = await commands.MemberConverter().convert(ctx, texto)
-            return membro, True
-        except Exception:
-            pass
-
-        try:
-            usuario = await commands.UserConverter().convert(ctx, texto)
-            membro = ctx.guild.get_member(usuario.id)
-            if membro:
-                return membro, True
-            return usuario, False
-        except Exception:
-            pass
-
         return None, False
 
-    @commands.hybrid_command(
+    @app_commands.command(
         name="userinfo",
-        aliases=["perfil", "ui", "user", "memberinfo", "infousuario"],
-        description="Exibe perfil completo com badges, booster e estatísticas (ID ou menção)."
+        description="Exibe perfil completo com badges, booster e estatísticas."
     )
-    @commands.guild_only()
-    @app_commands.describe(usuario="ID, menção ou nome do usuário (opcional)")
-    async def userinfo(self, ctx, *, usuario: Optional[str] = None):
-        """Exibe o perfil completo com badges oficiais, tempo de booster e evolução."""
-        await tentar_deletar_mensagem(ctx)
+    @app_commands.guild_only()
+    @app_commands.describe(
+        membro="Selecione um membro do servidor (opcional)",
+        id_usuario="Ou informe o ID numérico de qualquer usuário do Discord"
+    )
+    async def userinfo(
+        self,
+        interaction: discord.Interaction,
+        membro: Optional[discord.Member] = None,
+        id_usuario: Optional[str] = None,
+    ):
+        await interaction.response.defer()
 
-        if getattr(ctx, "interaction", None):
-            await ctx.defer()
-
-        alvo, no_servidor = await self.resolver_usuario(ctx, usuario)
+        alvo, no_servidor = await self.resolver_usuario(interaction, membro, id_usuario)
 
         if not alvo:
-            embed_erro = discord.Embed(
-                title="❌ Usuário Não Encontrado",
-                description=f"Não foi possível encontrar nenhum usuário com a identificação: `{usuario}`.",
-                color=Cores.ERRO
+            await responder_interacao(
+                interaction,
+                embed=discord.Embed(
+                    title="❌ Usuário Não Encontrado",
+                    description="Não foi possível localizar o usuário informado. Verifique o ID ou menção.",
+                    color=Cores.ERRO,
+                ),
+                ephemeral=True,
             )
-            await enviar_resposta(ctx, embed=embed_erro, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
         if not self.mapa_badges:
@@ -264,7 +253,7 @@ class Info(commands.Cog):
                 badges_inline.append(emoji_badge)
                 badges_detalhadas.append(f"{emoji_badge} **{nome_badge}**")
 
-        if no_servidor and alvo.id == ctx.guild.owner_id:
+        if no_servidor and alvo.id == interaction.guild.owner_id:
             badges_inline.append("👑")
             badges_detalhadas.append("👑 **Dono do Servidor**")
         if alvo.bot:
@@ -333,7 +322,7 @@ class Info(commands.Cog):
         if no_servidor and getattr(alvo, "joined_at", None):
             entrou_em = int(alvo.joined_at.timestamp())
             membros_ordenados = sorted(
-                [m for m in ctx.guild.members if m.joined_at],
+                [m for m in interaction.guild.members if m.joined_at],
                 key=lambda m: m.joined_at
             )
             posicao_entrada = f"#{membros_ordenados.index(alvo) + 1}" if alvo in membros_ordenados else "?"
@@ -343,7 +332,7 @@ class Info(commands.Cog):
             posicao_entrada = "N/A"
 
         if no_servidor and hasattr(alvo, "roles"):
-            cargos = [c.mention for c in reversed(alvo.roles) if c != ctx.guild.default_role]
+            cargos = [c.mention for c in reversed(alvo.roles) if c != interaction.guild.default_role]
             total_cargos = len(cargos)
             cargos_exibicao = ", ".join(cargos[:15]) if cargos else "*Nenhum cargo*"
             if len(cargos) > 15:
@@ -393,25 +382,21 @@ class Info(commands.Cog):
         embed.add_field(name="🎮  Atividades Atuais", value=atividades_final, inline=False)
         embed.add_field(name=f"🏷️  Cargos no Servidor ({total_cargos})", value=cargos_exibicao, inline=False)
         embed.set_footer(
-            text=f"{ctx.guild.name} • Solicitado por {ctx.author.display_name}",
-            icon_url=ctx.author.display_avatar.url
+            text=f"{interaction.guild.name} • Solicitado por {interaction.user.display_name}",
+            icon_url=interaction.user.display_avatar.url
         )
         embed.timestamp = discord.utils.utcnow()
 
         view = ViewLinksPerfil(alvo.display_avatar.url, banner_url)
-        await enviar_resposta(ctx, embed=embed, view=view)
+        await responder_interacao(interaction, embed=embed, view=view)
 
-    @commands.hybrid_command(
+    @app_commands.command(
         name="serverinfo",
-        aliases=["si", "server", "guildinfo", "infoservidor"],
         description="Exibe todas as informações e estatísticas do servidor atual."
     )
-    @commands.guild_only()
-    async def serverinfo(self, ctx):
-        """Exibe todas as informações e estatísticas do servidor atual."""
-        await tentar_deletar_mensagem(ctx)
-
-        guild = ctx.guild
+    @app_commands.guild_only()
+    async def serverinfo(self, interaction: discord.Interaction):
+        guild = interaction.guild
         criado_em = int(guild.created_at.timestamp())
 
         total_membros = guild.member_count or len(guild.members)
@@ -494,27 +479,31 @@ class Info(commands.Cog):
             inline=True
         )
         embed.set_footer(
-            text=f"{guild.name} • Solicitado por {ctx.author.display_name}",
-            icon_url=ctx.author.display_avatar.url
+            text=f"{guild.name} • Solicitado por {interaction.user.display_name}",
+            icon_url=interaction.user.display_avatar.url
         )
         embed.timestamp = discord.utils.utcnow()
 
-        await enviar_resposta(ctx, embed=embed)
+        await responder_interacao(interaction, embed=embed)
 
-    @commands.hybrid_command(
+    @app_commands.command(
         name="avatar",
-        aliases=["pfp", "foto", "icone"],
         description="Exibe a foto de perfil (avatar) de um usuário em alta definição."
     )
-    @commands.guild_only()
-    @app_commands.describe(usuario="ID, menção ou nome do usuário (opcional)")
-    async def avatar(self, ctx, *, usuario: Optional[str] = None):
-        """Exibe o avatar do usuário em alta definição com link para download."""
-        await tentar_deletar_mensagem(ctx)
-
-        alvo, _ = await self.resolver_usuario(ctx, usuario)
+    @app_commands.guild_only()
+    @app_commands.describe(
+        membro="Membro do servidor (opcional)",
+        id_usuario="Ou ID numérico do usuário"
+    )
+    async def avatar(
+        self,
+        interaction: discord.Interaction,
+        membro: Optional[discord.Member] = None,
+        id_usuario: Optional[str] = None,
+    ):
+        alvo, _ = await self.resolver_usuario(interaction, membro, id_usuario)
         if not alvo:
-            await enviar_resposta(ctx, f"❌ Usuário `{usuario}` não encontrado.", ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
+            await responder_interacao(interaction, "❌ Usuário não encontrado.", ephemeral=True)
             return
 
         url = alvo.display_avatar.with_size(1024).url
@@ -527,29 +516,32 @@ class Info(commands.Cog):
         )
         embed.set_author(name=f"Foto de Perfil • {alvo.name}", icon_url=alvo.display_avatar.url)
         embed.set_image(url=url)
-        embed.set_footer(text=f"ID: {alvo.id} • Solicitado por {ctx.author.display_name}", icon_url=ctx.author.display_avatar.url)
+        embed.set_footer(text=f"ID: {alvo.id} • Solicitado por {interaction.user.display_name}", icon_url=interaction.user.display_avatar.url)
         embed.timestamp = discord.utils.utcnow()
 
         view = ViewLinksPerfil(url)
-        await enviar_resposta(ctx, embed=embed, view=view)
+        await responder_interacao(interaction, embed=embed, view=view)
 
-    @commands.hybrid_command(
+    @app_commands.command(
         name="userbanner",
-        aliases=["banneruser", "perfilbanner", "ubanner"],
         description="Exibe o banner do perfil de um usuário em alta definição."
     )
-    @commands.guild_only()
-    @app_commands.describe(usuario="ID, menção ou nome do usuário (opcional)")
-    async def userbanner(self, ctx, *, usuario: Optional[str] = None):
-        """Exibe o banner do perfil do usuário em alta definição."""
-        await tentar_deletar_mensagem(ctx)
+    @app_commands.guild_only()
+    @app_commands.describe(
+        membro="Membro do servidor (opcional)",
+        id_usuario="Ou ID numérico do usuário"
+    )
+    async def userbanner(
+        self,
+        interaction: discord.Interaction,
+        membro: Optional[discord.Member] = None,
+        id_usuario: Optional[str] = None,
+    ):
+        await interaction.response.defer()
 
-        if getattr(ctx, "interaction", None):
-            await ctx.defer()
-
-        alvo, _ = await self.resolver_usuario(ctx, usuario)
+        alvo, _ = await self.resolver_usuario(interaction, membro, id_usuario)
         if not alvo:
-            await enviar_resposta(ctx, f"❌ Usuário `{usuario}` não encontrado.", ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
+            await responder_interacao(interaction, "❌ Usuário não encontrado.", ephemeral=True)
             return
 
         fetched = await self.bot.fetch_user(alvo.id)
@@ -560,9 +552,9 @@ class Info(commands.Cog):
                 description=f"> {alvo.mention} não possui um banner personalizado configurado no perfil.",
                 color=Cores.AVISO
             )
-            embed_aviso.set_footer(text=f"{ctx.guild.name}")
+            embed_aviso.set_footer(text=f"{interaction.guild.name}")
             embed_aviso.timestamp = discord.utils.utcnow()
-            await enviar_resposta(ctx, embed=embed_aviso, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
+            await responder_interacao(interaction, embed=embed_aviso, ephemeral=True)
             return
 
         url = fetched.banner.with_size(1024).url
@@ -575,11 +567,11 @@ class Info(commands.Cog):
         )
         embed.set_author(name=f"Banner de Perfil • {alvo.name}", icon_url=alvo.display_avatar.url)
         embed.set_image(url=url)
-        embed.set_footer(text=f"ID: {alvo.id} • Solicitado por {ctx.author.display_name}", icon_url=ctx.author.display_avatar.url)
+        embed.set_footer(text=f"ID: {alvo.id} • Solicitado por {interaction.user.display_name}", icon_url=interaction.user.display_avatar.url)
         embed.timestamp = discord.utils.utcnow()
 
         view = ViewLinksPerfil(alvo.display_avatar.url, url)
-        await enviar_resposta(ctx, embed=embed, view=view)
+        await responder_interacao(interaction, embed=embed, view=view)
 
 
 async def setup(bot):

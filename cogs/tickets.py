@@ -5,12 +5,11 @@ import re
 import discord
 from discord import app_commands
 from discord.ext import commands
-from config import Cores, TEMPO_DELETE_ERRO
+from config import Cores
 from utils.helpers import (
-    enviar_resposta,
     obter_cargo_permissao,
+    responder_interacao,
     tem_permissao_acao,
-    tentar_deletar_mensagem,
 )
 
 ARQUIVO_TICKETS = Path(__file__).resolve().parent.parent / "data" / "tickets_config.json"
@@ -154,28 +153,22 @@ class Tickets(commands.Cog):
         self.bot = bot
 
     async def cog_load(self):
-        # Registra views persistentes para que botões antigos continuem funcionando após reinício
         self.bot.add_view(ViewBotaoTicket())
         self.bot.add_view(ViewFecharTicket())
 
-    @commands.hybrid_command(
+    @app_commands.command(
         name="painelticket",
-        aliases=["ticketpainel", "criarticket", "ticket"],
         description="Envia o painel interativo de abertura de tickets no canal."
     )
-    @commands.guild_only()
+    @app_commands.guild_only()
     @app_commands.default_permissions(manage_channels=True)
-    async def painelticket(self, ctx):
-        """Envia o painel interativo de abertura de tickets no canal."""
-        await tentar_deletar_mensagem(ctx)
-
-        if not tem_permissao_acao(ctx, "tickets"):
-            embed = discord.Embed(
-                title="❌ Sem Permissão",
-                description="Você precisa possuir cargo de Staff ou Tickets configurado para enviar o painel de tickets.",
-                color=Cores.ERRO
+    async def painelticket(self, interaction: discord.Interaction):
+        if not tem_permissao_acao(interaction, "tickets"):
+            await responder_interacao(
+                interaction,
+                embed=discord.Embed(title="❌ Sem Permissão", description="Você precisa possuir cargo de Staff ou Tickets configurado.", color=Cores.ERRO),
+                ephemeral=True,
             )
-            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
         embed = discord.Embed(
@@ -188,18 +181,14 @@ class Tickets(commands.Cog):
             ),
             color=Cores.PADRAO
         )
-        embed.set_author(name=f"Atendimento Oficial • {ctx.guild.name}", icon_url=ctx.guild.icon.url if ctx.guild.icon else None)
-        if ctx.guild.icon:
-            embed.set_thumbnail(url=ctx.guild.icon.url)
-        embed.set_footer(text=f"{ctx.guild.name} • Suporte 24/7", icon_url=ctx.guild.icon.url if ctx.guild.icon else None)
+        embed.set_author(name=f"Atendimento Oficial • {interaction.guild.name}", icon_url=interaction.guild.icon.url if interaction.guild.icon else None)
+        if interaction.guild.icon:
+            embed.set_thumbnail(url=interaction.guild.icon.url)
+        embed.set_footer(text=f"{interaction.guild.name} • Suporte 24/7", icon_url=interaction.guild.icon.url if interaction.guild.icon else None)
         embed.timestamp = discord.utils.utcnow()
 
-        view = ViewBotaoTicket()
-        if getattr(ctx, "interaction", None):
-            await ctx.channel.send(embed=embed, view=view)
-            await ctx.send("✅ Painel de tickets enviado neste canal!", ephemeral=True)
-        else:
-            await ctx.send(embed=embed, view=view)
+        await interaction.channel.send(embed=embed, view=ViewBotaoTicket())
+        await responder_interacao(interaction, "✅ Painel de tickets enviado neste canal!", ephemeral=True)
 
 
 async def setup(bot):

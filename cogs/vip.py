@@ -8,15 +8,13 @@ from discord import app_commands
 from discord.ext import commands, tasks
 from config import (
     Cores,
-    TEMPO_DELETE_ERRO,
-    TEMPO_DELETE_SUCESSO,
     TEMPO_DELETE_VIP,
     VIP_CARGOS,
     VIP_CATEGORIA_CALLS,
     VIP_CORES,
     VIP_LIMITES_AMIGOS,
 )
-from utils.helpers import enviar_resposta, tem_permissao_acao, tentar_deletar_mensagem
+from utils.helpers import responder_interacao, tem_permissao_acao
 
 # Caminho para armazenamento de dados persistentes dos VIPs
 ARQUIVO_DADOS_VIP = Path(__file__).resolve().parent.parent / "data" / "vips.json"
@@ -598,7 +596,7 @@ class ViewAmigosVIP(discord.ui.View):
 
 
 # ========================================================
-# VIEW PRINCIPAL DO USUÁRIO VIP (!vip)
+# VIEW PRINCIPAL DO USUÁRIO VIP (/vip)
 # ========================================================
 class ViewPainelUsuarioVIP(discord.ui.View):
     def __init__(self, cog, membro: discord.Member):
@@ -728,7 +726,7 @@ class ViewPainelUsuarioVIP(discord.ui.View):
 
 
 # ========================================================
-# VIEW PAINEL DE CONTROLE DE VIPS (!painelvip - ADMIN / STAFF)
+# VIEW PAINEL DE CONTROLE DE VIPS (/painelvip - ADMIN / STAFF)
 # ========================================================
 class ViewPainelGestaoVIP(discord.ui.View):
     def __init__(self, cog, autor: discord.Member):
@@ -789,7 +787,7 @@ class ViewPainelGestaoVIP(discord.ui.View):
             categoria_vip = await guild.create_category(
                 name=nome_categoria,
                 overwrites=overwrites_cat,
-                reason=f"Categoria VIP criada via !painelvip por {interaction.user.name}"
+                reason=f"Categoria VIP criada via /painelvip por {interaction.user.name}"
             )
 
             embed_sucesso = discord.Embed(
@@ -798,7 +796,7 @@ class ViewPainelGestaoVIP(discord.ui.View):
                     f"A categoria **{nome_categoria}** foi criada no servidor!\n"
                     "──────────────────────────────────────────────\n"
                     "🔒 **Permissões:** O canal é privado e apenas membros com planos VIP e administradores conseguem vê-la.\n\n"
-                    "🔊 **Calls Privadas:** Agora, quando os membros VIP usarem o botão **'Configurar Call'** no `!vip`, "
+                    "🔊 **Calls Privadas:** Agora, quando os membros VIP usarem o botão **'Configurar Call'** no `/vip`, "
                     f"a call personalizada de cada um será criada diretamente dentro desta categoria!"
                 ),
                 color=Cores.SUCESSO
@@ -934,15 +932,10 @@ class ViewSetVIP(discord.ui.View):
             ),
             color=Cores.AVISO
         )
-        embed.set_footer(text=f"Ação executada por {interaction.user.name} • Apaga em 2 minutos")
+        embed.set_footer(text=f"Ação executada por {interaction.user.name}")
         for child in self.children:
             child.disabled = True
-        msg = await interaction.edit_original_response(embed=embed, view=self)
-        try:
-            await asyncio.sleep(TEMPO_DELETE_VIP)
-            await msg.delete()
-        except Exception:
-            pass
+        await interaction.edit_original_response(embed=embed, view=self)
 
     async def aplicar_vip_com_dias(self, interaction: discord.Interaction, nivel: str, dias: int):
         await interaction.response.defer()
@@ -989,16 +982,11 @@ class ViewSetVIP(discord.ui.View):
         embed_sucesso.add_field(name="🏷️  Cargo Atribuído", value=cargo_vip.mention, inline=True)
         embed_sucesso.add_field(name="⏳  Duração", value=f"`{duracao_txt}`", inline=True)
         embed_sucesso.add_field(name="🛡️  Moderador", value=f"{interaction.user.mention}\n`@{interaction.user.name}`", inline=False)
-        embed_sucesso.set_footer(text="O usuário já pode utilizar !vip para abrir seu painel • Apaga em 2 minutos")
+        embed_sucesso.set_footer(text="O usuário já pode utilizar /vip para abrir seu painel")
 
         for child in self.children:
             child.disabled = True
-        msg = await interaction.edit_original_response(embed=embed_sucesso, view=self)
-        try:
-            await asyncio.sleep(TEMPO_DELETE_VIP)
-            await msg.delete()
-        except Exception:
-            pass
+        await interaction.edit_original_response(embed=embed_sucesso, view=self)
 
     async def aplicar_vip(self, interaction: discord.Interaction, nivel: str):
         await self.aplicar_vip_com_dias(interaction, nivel, 30)
@@ -1128,38 +1116,34 @@ class VIP(commands.Cog):
         return cargo
 
     # ========================================================
-    # COMANDO: PAINEL DO MEMBRO VIP (/vip)
+    # /vip
     # ========================================================
-    @commands.hybrid_command(
+    @app_commands.command(
         name="vip",
-        aliases=["vips", "meuvip"],
         description="Abre o painel interativo de vantagens e configuração VIP."
     )
-    @commands.guild_only()
-    async def vip(self, ctx):
-        """Abre o Painel Interativo de Vantagens e Configuração VIP do membro."""
-        await tentar_deletar_mensagem(ctx)
-
-        nivel_atual = self.obter_nivel_vip(ctx.author)
+    @app_commands.guild_only()
+    async def vip(self, interaction: discord.Interaction):
+        nivel_atual = self.obter_nivel_vip(interaction.user)
         cor_embed = VIP_CORES.get(nivel_atual, Cores.PADRAO) if nivel_atual else Cores.PADRAO
 
-        guild_id_str = str(ctx.guild.id)
-        user_id_str = str(ctx.author.id)
+        guild_id_str = str(interaction.guild.id)
+        user_id_str = str(interaction.user.id)
         dados_user = self.dados_vips.get(guild_id_str, {}).get(user_id_str, {})
         cargo_pessoal_id = dados_user.get("cargo_id")
-        cargo_pessoal = ctx.guild.get_role(cargo_pessoal_id) if cargo_pessoal_id else None
+        cargo_pessoal = interaction.guild.get_role(cargo_pessoal_id) if cargo_pessoal_id else None
         amigos_adicionados = dados_user.get("amigos", [])
 
         embed = discord.Embed(
             title="👑  PAINEL DE CONTROLE VIP",
             description=(
-                f"> Seja bem-vindo à sua central exclusiva, {ctx.author.mention}!\n"
+                f"> Seja bem-vindo à sua central exclusiva, {interaction.user.mention}!\n"
                 f"> Personalize seu cargo, configure sua call privada e gerencie amigos abaixo.\n\n"
                 "⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯"
             ),
             color=cor_embed
         )
-        embed.set_author(name=f"Assinatura VIP • {ctx.author.display_name}", icon_url=ctx.author.display_avatar.url)
+        embed.set_author(name=f"Assinatura VIP • {interaction.user.display_name}", icon_url=interaction.user.display_avatar.url)
 
         if nivel_atual:
             nome_vip = VIP_CARGOS[nivel_atual]
@@ -1223,83 +1207,74 @@ class VIP(commands.Cog):
                 inline=False
             )
 
-        if ctx.guild.icon:
-            embed.set_thumbnail(url=ctx.guild.icon.url)
+        if interaction.guild.icon:
+            embed.set_thumbnail(url=interaction.guild.icon.url)
         embed.set_footer(
-            text=f"{ctx.guild.name} • Use os botões abaixo",
-            icon_url=ctx.author.display_avatar.url
+            text=f"{interaction.guild.name} • Use os botões abaixo",
+            icon_url=interaction.user.display_avatar.url
         )
         embed.timestamp = discord.utils.utcnow()
 
-        view = ViewPainelUsuarioVIP(self, ctx.author)
-        await enviar_resposta(ctx, embed=embed, view=view, ephemeral=True, delete_after=120)
+        view = ViewPainelUsuarioVIP(self, interaction.user)
+        await responder_interacao(interaction, embed=embed, view=view, ephemeral=True)
 
     # ========================================================
-    # COMANDO: PAINEL DE GESTÃO DA STAFF (/painelvip)
+    # /painelvip
     # ========================================================
-    @commands.hybrid_command(
+    @app_commands.command(
         name="painelvip",
-        aliases=["gestaovip", "staffvip", "configvip"],
         description="Abre o painel administrativo de gestão do sistema VIP."
     )
-    @commands.guild_only()
+    @app_commands.guild_only()
     @app_commands.default_permissions(manage_roles=True)
-    async def painelvip(self, ctx):
-        """Abre o Painel Administrativo de Gestão do Sistema VIP."""
-        await tentar_deletar_mensagem(ctx)
-
-        if not tem_permissao_acao(ctx, "vip"):
-            embed = discord.Embed(
-                title="❌ Sem Permissão",
-                description="Você precisa possuir o cargo autorizado de gestão VIP para abrir este painel.",
-                color=Cores.ERRO
+    async def painelvip(self, interaction: discord.Interaction):
+        if not tem_permissao_acao(interaction, "vip"):
+            await responder_interacao(
+                interaction,
+                embed=discord.Embed(title="❌ Sem Permissão", description="Você precisa possuir o cargo autorizado de gestão VIP.", color=Cores.ERRO),
+                ephemeral=True,
             )
-            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
         embed = discord.Embed(
             title="⚙️  PAINEL DE ADMINISTRAÇÃO VIP",
             description=(
-                f"> Olá {ctx.author.mention}, utilize os controles abaixo para gerenciar os VIPs do servidor.\n\n"
+                f"> Olá {interaction.user.mention}, utilize os controles abaixo para gerenciar os VIPs do servidor.\n\n"
                 "• **📁 Criar Categoria VIP:** Cria a categoria `👑・ÁREA VIP` com canais exclusivos.\n"
                 "• **👥 Membros com VIP:** Lista os membros com plano ativo e suas validades.\n\n"
                 "⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯"
             ),
             color=Cores.PADRAO
         )
-        embed.set_author(name=f"Gestão Staff • {ctx.guild.name}", icon_url=ctx.guild.icon.url if ctx.guild.icon else None)
-        if ctx.guild.icon:
-            embed.set_thumbnail(url=ctx.guild.icon.url)
-        embed.set_footer(text=f"{ctx.guild.name} • Gestão VIP", icon_url=ctx.author.display_avatar.url)
+        embed.set_author(name=f"Gestão Staff • {interaction.guild.name}", icon_url=interaction.guild.icon.url if interaction.guild.icon else None)
+        if interaction.guild.icon:
+            embed.set_thumbnail(url=interaction.guild.icon.url)
+        embed.set_footer(text=f"{interaction.guild.name} • Gestão VIP", icon_url=interaction.user.display_avatar.url)
         embed.timestamp = discord.utils.utcnow()
 
-        view = ViewPainelGestaoVIP(self, ctx.author)
-        await enviar_resposta(ctx, embed=embed, view=view, ephemeral=True, delete_after=120)
+        view = ViewPainelGestaoVIP(self, interaction.user)
+        await responder_interacao(interaction, embed=embed, view=view, ephemeral=True)
 
     # ========================================================
-    # COMANDOS DE ADMINISTRAÇÃO: SETAR E REMOVER VIP
+    # /setvip & /removervip
     # ========================================================
-    @commands.hybrid_command(
+    @app_commands.command(
         name="setvip",
         description="Atribui um plano VIP a um membro (por menu ou plano direto)."
     )
-    @commands.guild_only()
+    @app_commands.guild_only()
     @app_commands.default_permissions(manage_roles=True)
     @app_commands.describe(
         membro="Membro que receberá o VIP",
         tipo="Plano VIP (deixe vazio para escolher nos botões)"
     )
-    async def setvip(self, ctx, membro: discord.Member, tipo: Optional[Literal["prata", "gold", "diamante"]] = None):
-        """Atribui um nível de VIP a um membro."""
-        await tentar_deletar_mensagem(ctx)
-
-        if not tem_permissao_acao(ctx, "vip"):
-            embed = discord.Embed(
-                title="❌ Sem Permissão",
-                description="Você precisa de permissão ou do cargo configurado para gerenciar VIPs.",
-                color=Cores.ERRO
+    async def setvip(self, interaction: discord.Interaction, membro: discord.Member, tipo: Optional[Literal["prata", "gold", "diamante"]] = None):
+        if not tem_permissao_acao(interaction, "vip"):
+            await responder_interacao(
+                interaction,
+                embed=discord.Embed(title="❌ Sem Permissão", description="Você precisa de permissão ou do cargo configurado para gerenciar VIPs.", color=Cores.ERRO),
+                ephemeral=True,
             )
-            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
         if not tipo:
@@ -1319,21 +1294,22 @@ class VIP(commands.Cog):
             embed.set_thumbnail(url=membro.display_avatar.url)
             embed.set_footer(text="Apenas o autor do comando pode clicar")
 
-            view = ViewSetVIP(self, membro, ctx.author)
-            await enviar_resposta(ctx, embed=embed, view=view, ephemeral=True, delete_after=TEMPO_DELETE_VIP)
+            view = ViewSetVIP(self, membro, interaction.user)
+            await responder_interacao(interaction, embed=embed, view=view, ephemeral=True)
             return
 
         nivel_escolhido = tipo.strip().lower()
+        await interaction.response.defer()
 
         try:
             for nivel_existente in ["prata", "gold", "diamante"]:
                 nome_cargo_antigo = VIP_CARGOS[nivel_existente]
-                cargo_antigo = discord.utils.get(ctx.guild.roles, name=nome_cargo_antigo)
+                cargo_antigo = discord.utils.get(interaction.guild.roles, name=nome_cargo_antigo)
                 if cargo_antigo and cargo_antigo in membro.roles:
                     await membro.remove_roles(cargo_antigo, reason="Atualização de plano VIP")
 
-            cargo_vip = await self.obter_ou_criar_cargo_vip(ctx.guild, nivel_escolhido)
-            await membro.add_roles(cargo_vip, reason=f"VIP concedido por {ctx.author.name} ({cargo_vip.name})")
+            cargo_vip = await self.obter_ou_criar_cargo_vip(interaction.guild, nivel_escolhido)
+            await membro.add_roles(cargo_vip, reason=f"VIP concedido por {interaction.user.name} ({cargo_vip.name})")
 
             cor = VIP_CORES.get(nivel_escolhido, Cores.SUCESSO)
             embed_sucesso = discord.Embed(
@@ -1346,55 +1322,49 @@ class VIP(commands.Cog):
             )
             embed_sucesso.add_field(name="👤  Membro", value=f"{membro.mention}\n`@{membro.name}`", inline=True)
             embed_sucesso.add_field(name="🏷️  Cargo", value=cargo_vip.mention, inline=True)
-            embed_sucesso.add_field(name="🛡️  Moderador", value=f"{ctx.author.mention}\n`@{ctx.author.name}`", inline=True)
+            embed_sucesso.add_field(name="🛡️  Moderador", value=f"{interaction.user.mention}\n`@{interaction.user.name}`", inline=True)
             embed_sucesso.set_footer(text="O usuário já pode utilizar /vip para configurar seu cargo e call.")
-            await enviar_resposta(ctx, embed=embed_sucesso, delete_after=TEMPO_DELETE_VIP)
+            await responder_interacao(interaction, embed=embed_sucesso, auto_delete=TEMPO_DELETE_VIP)
 
         except discord.Forbidden:
-            embed_erro = discord.Embed(
-                title="❌ Permissão Insuficiente",
-                description="O bot não tem permissão para gerenciar ou criar este cargo VIP.",
-                color=Cores.ERRO
+            await responder_interacao(
+                interaction,
+                embed=discord.Embed(title="❌ Permissão Insuficiente", description="O bot não tem permissão para gerenciar ou criar este cargo VIP.", color=Cores.ERRO),
+                ephemeral=True,
             )
-            await enviar_resposta(ctx, embed=embed_erro, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
 
-    @commands.hybrid_command(
+    @app_commands.command(
         name="removervip",
-        aliases=["tirarvip", "delvip"],
         description="Remove todos os cargos de VIP de um membro."
     )
-    @commands.guild_only()
+    @app_commands.guild_only()
     @app_commands.default_permissions(manage_roles=True)
     @app_commands.describe(membro="Membro que terá o VIP removido")
-    async def removervip(self, ctx, membro: discord.Member):
-        """Remove todos os cargos de VIP do membro especificado."""
-        await tentar_deletar_mensagem(ctx)
-
-        if not tem_permissao_acao(ctx, "vip"):
-            embed = discord.Embed(
-                title="❌ Sem Permissão",
-                description="Você precisa de permissão ou do cargo configurado para remover VIPs.",
-                color=Cores.ERRO
+    async def removervip(self, interaction: discord.Interaction, membro: discord.Member):
+        if not tem_permissao_acao(interaction, "vip"):
+            await responder_interacao(
+                interaction,
+                embed=discord.Embed(title="❌ Sem Permissão", description="Você precisa de permissão ou do cargo configurado para remover VIPs.", color=Cores.ERRO),
+                ephemeral=True,
             )
-            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
+        await interaction.response.defer()
         removidos = []
         try:
             for nivel in ["prata", "gold", "diamante"]:
                 nome_cargo = VIP_CARGOS[nivel]
-                cargo = discord.utils.get(ctx.guild.roles, name=nome_cargo)
+                cargo = discord.utils.get(interaction.guild.roles, name=nome_cargo)
                 if cargo and cargo in membro.roles:
-                    await membro.remove_roles(cargo, reason=f"VIP revogado por {ctx.author.name}")
+                    await membro.remove_roles(cargo, reason=f"VIP revogado por {interaction.user.name}")
                     removidos.append(cargo.name)
 
             if not removidos:
-                embed_aviso = discord.Embed(
-                    title="⚠️ Nenhum VIP Encontrado",
-                    description=f"{membro.mention} não possui nenhum cargo de VIP ativo.",
-                    color=Cores.AVISO
+                await responder_interacao(
+                    interaction,
+                    embed=discord.Embed(title="⚠️ Nenhum VIP Encontrado", description=f"{membro.mention} não possui nenhum cargo de VIP ativo.", color=Cores.AVISO),
+                    ephemeral=True,
                 )
-                await enviar_resposta(ctx, embed=embed_aviso, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
                 return
 
             embed_sucesso = discord.Embed(
@@ -1405,15 +1375,14 @@ class VIP(commands.Cog):
                 ),
                 color=Cores.SUCESSO
             )
-            await enviar_resposta(ctx, embed=embed_sucesso, delete_after=TEMPO_DELETE_VIP)
+            await responder_interacao(interaction, embed=embed_sucesso, auto_delete=TEMPO_DELETE_VIP)
 
         except discord.Forbidden:
-            embed_erro = discord.Embed(
-                title="❌ Permissão Insuficiente",
-                description="Não possuo permissão para remover cargos deste membro.",
-                color=Cores.ERRO
+            await responder_interacao(
+                interaction,
+                embed=discord.Embed(title="❌ Permissão Insuficiente", description="Não possuo permissão para remover cargos deste membro.", color=Cores.ERRO),
+                ephemeral=True,
             )
-            await enviar_resposta(ctx, embed=embed_erro, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
 
 
 async def setup(bot):

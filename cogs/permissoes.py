@@ -2,16 +2,14 @@ from typing import Literal
 import discord
 from discord import app_commands
 from discord.ext import commands
-from config import Cores, TEMPO_DELETE_ERRO, TEMPO_DELETE_SUCESSO
+from config import Cores
 from utils.helpers import (
     carregar_permissoes,
-    enviar_resposta,
     obter_cargo_permissao,
+    responder_interacao,
     salvar_permissoes,
-    tentar_deletar_mensagem,
 )
 
-# Mapa com os módulos/cargos de staff configuráveis em ordem de hierarquia
 MODULOS_PERMISSOES = {
     "staff": {
         "nome": "👑 Staff Geral (Acesso Completo)",
@@ -394,47 +392,38 @@ class Permissoes(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    @commands.hybrid_command(
+    @app_commands.command(
         name="staff",
-        aliases=["configstaff", "permissoes", "perms", "painel_staff", "painelstaff", "moderadores", "painelmod", "painelmoderadores"],
         description="Abre o painel interativo de configuração de cargos de Staff."
     )
-    @commands.guild_only()
+    @app_commands.guild_only()
     @app_commands.default_permissions(administrator=True)
-    @commands.has_permissions(administrator=True)
-    async def staff(self, ctx):
-        """Abre o Painel Interativo de Configuração de Moderadores e Staff."""
-        await tentar_deletar_mensagem(ctx)
-
-        view = ViewPainelStaff(ctx.guild, ctx.author)
+    @app_commands.checks.has_permissions(administrator=True)
+    async def staff(self, interaction: discord.Interaction):
+        view = ViewPainelStaff(interaction.guild, interaction.user)
         embed = view.gerar_embed()
-        await enviar_resposta(ctx, embed=embed, view=view, ephemeral=True, delete_after=180)
+        await responder_interacao(interaction, embed=embed, view=view, ephemeral=True)
 
-    @commands.hybrid_command(
+    @app_commands.command(
         name="setperm",
-        aliases=["setstaff"],
         description="Vincula diretamente um cargo a um módulo de permissão do bot."
     )
-    @commands.guild_only()
+    @app_commands.guild_only()
     @app_commands.default_permissions(administrator=True)
-    @commands.has_permissions(administrator=True)
+    @app_commands.checks.has_permissions(administrator=True)
     @app_commands.describe(modulo="Módulo do bot", cargo="Cargo que terá acesso ao módulo")
-    async def setperm(self, ctx, modulo: ModuloLiteral, cargo: discord.Role):
-        """Define diretamente qual cargo tem permissão para um módulo."""
-        await tentar_deletar_mensagem(ctx)
-
+    async def setperm(self, interaction: discord.Interaction, modulo: ModuloLiteral, cargo: discord.Role):
         modulo_chave = modulo.lower().strip()
         if modulo_chave not in MODULOS_PERMISSOES:
             modulos_validos = ", ".join(f"`{m}`" for m in MODULOS_PERMISSOES.keys())
-            embed_erro = discord.Embed(
-                title="❌ Módulo Inválido",
-                description=f"Módulos disponíveis: {modulos_validos}",
-                color=Cores.ERRO
+            await responder_interacao(
+                interaction,
+                embed=discord.Embed(title="❌ Módulo Inválido", description=f"Módulos disponíveis: {modulos_validos}", color=Cores.ERRO),
+                ephemeral=True,
             )
-            await enviar_resposta(ctx, embed=embed_erro, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
-        guild_id_str = str(ctx.guild.id)
+        guild_id_str = str(interaction.guild.id)
         dados = carregar_permissoes()
         if guild_id_str not in dados:
             dados[guild_id_str] = {}
@@ -454,42 +443,44 @@ class Permissoes(commands.Cog):
         embed_sucesso.add_field(name="📦  Módulo", value=info["nome"], inline=True)
         embed_sucesso.add_field(name="🏷️  Cargo Vinculado", value=cargo.mention, inline=True)
         embed_sucesso.set_footer(text="Membros com este cargo já podem utilizar os comandos.")
-        await enviar_resposta(ctx, embed=embed_sucesso, ephemeral=True, delete_after=TEMPO_DELETE_SUCESSO)
+        await responder_interacao(interaction, embed=embed_sucesso, ephemeral=True)
 
-    @commands.hybrid_command(
+    @app_commands.command(
         name="remperm",
-        aliases=["remstaff"],
         description="Remove o cargo atribuído a um módulo de staff."
     )
-    @commands.guild_only()
+    @app_commands.guild_only()
     @app_commands.default_permissions(administrator=True)
-    @commands.has_permissions(administrator=True)
+    @app_commands.checks.has_permissions(administrator=True)
     @app_commands.describe(modulo="Módulo que terá a permissão removida")
-    async def remperm(self, ctx, modulo: ModuloLiteral):
-        """Remove o cargo atribuído a um módulo de staff."""
-        await tentar_deletar_mensagem(ctx)
-
+    async def remperm(self, interaction: discord.Interaction, modulo: ModuloLiteral):
         modulo_limpo = modulo.lower().strip()
-        guild_id_str = str(ctx.guild.id)
+        guild_id_str = str(interaction.guild.id)
         dados = carregar_permissoes()
 
         if guild_id_str in dados and modulo_limpo in dados[guild_id_str]:
             dados[guild_id_str].pop(modulo_limpo)
             salvar_permissoes(dados)
 
-            embed_sucesso = discord.Embed(
-                title="🗑️  PERMISSÃO REMOVIDA",
-                description=f"O cargo configurado para o módulo `{modulo_limpo}` foi removido com sucesso.",
-                color=Cores.SUCESSO
+            await responder_interacao(
+                interaction,
+                embed=discord.Embed(
+                    title="🗑️  PERMISSÃO REMOVIDA",
+                    description=f"O cargo configurado para o módulo `{modulo_limpo}` foi removido com sucesso.",
+                    color=Cores.SUCESSO,
+                ),
+                ephemeral=True,
             )
-            await enviar_resposta(ctx, embed=embed_sucesso, ephemeral=True, delete_after=TEMPO_DELETE_SUCESSO)
         else:
-            embed_aviso = discord.Embed(
-                title="⚠️ Nenhuma Configuração",
-                description=f"Não havia nenhum cargo específico configurado para `{modulo_limpo}`.",
-                color=Cores.AVISO
+            await responder_interacao(
+                interaction,
+                embed=discord.Embed(
+                    title="⚠️ Nenhuma Configuração",
+                    description=f"Não havia nenhum cargo específico configurado para `{modulo_limpo}`.",
+                    color=Cores.AVISO,
+                ),
+                ephemeral=True,
             )
-            await enviar_resposta(ctx, embed=embed_aviso, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
 
 
 async def setup(bot):

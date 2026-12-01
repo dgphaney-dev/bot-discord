@@ -1,8 +1,8 @@
 import discord
 from discord import app_commands
 from discord.ext import commands
-from config import Cores, TEMPO_DELETE_ERRO, TEMPO_DELETE_SUCESSO
-from utils.helpers import enviar_resposta, tem_permissao_acao, tentar_deletar_mensagem
+from config import Cores
+from utils.helpers import responder_interacao, tem_permissao_acao
 
 
 class ModalCriarCargo(discord.ui.Modal, title="Criar Novo Cargo"):
@@ -83,19 +83,15 @@ class ModalCriarCargo(discord.ui.Modal, title="Criar Novo Cargo"):
             await interaction.followup.send(embed=embed, ephemeral=True)
 
         except discord.Forbidden:
-            embed_erro = discord.Embed(
-                title="❌ Permissão Insuficiente",
-                description="Eu não tenho a permissão de `Gerenciar Cargos` necessária para criar este cargo.",
-                color=Cores.ERRO
+            await interaction.followup.send(
+                embed=discord.Embed(title="❌ Permissão Insuficiente", description="Eu não tenho a permissão de `Gerenciar Cargos`.", color=Cores.ERRO),
+                ephemeral=True,
             )
-            await interaction.followup.send(embed=embed_erro, ephemeral=True)
         except Exception as e:
-            embed_erro = discord.Embed(
-                title="❌ Erro ao Criar Cargo",
-                description=f"Ocorreu um erro inesperado ao tentar gerar o cargo:\n`{e}`",
-                color=Cores.ERRO
+            await interaction.followup.send(
+                embed=discord.Embed(title="❌ Erro ao Criar Cargo", description=f"Erro ao gerar o cargo:\n`{e}`", color=Cores.ERRO),
+                ephemeral=True,
             )
-            await interaction.followup.send(embed=embed_erro, ephemeral=True)
 
 
 class ViewCriarCargo(discord.ui.View):
@@ -105,12 +101,14 @@ class ViewCriarCargo(discord.ui.View):
     @discord.ui.button(label="Criar Cargo", style=discord.ButtonStyle.green, custom_id="btn_criar_cargo", emoji="➕")
     async def botao_criar_cargo(self, interaction: discord.Interaction, button: discord.ui.Button):
         if not interaction.user.guild_permissions.manage_roles and not tem_permissao_acao(interaction, "cargos"):
-            embed_erro = discord.Embed(
-                title="❌ Permissão Negada",
-                description="Você precisa da permissão de `Gerenciar Cargos` ou do cargo autorizado para usar este recurso.",
-                color=Cores.ERRO
+            await interaction.response.send_message(
+                embed=discord.Embed(
+                    title="❌ Permissão Negada",
+                    description="Você precisa da permissão de `Gerenciar Cargos` ou do cargo autorizado para usar este recurso.",
+                    color=Cores.ERRO,
+                ),
+                ephemeral=True,
             )
-            await interaction.response.send_message(embed=embed_erro, ephemeral=True)
             return
 
         await interaction.response.send_modal(ModalCriarCargo())
@@ -127,32 +125,26 @@ class SelectSetCargo(discord.ui.RoleSelect):
 
     async def callback(self, interaction: discord.Interaction):
         if not interaction.user.guild_permissions.manage_roles and not tem_permissao_acao(interaction, "cargos"):
-            embed_erro = discord.Embed(
-                title="❌ Permissão Negada",
-                description="Você não tem permissão necessária para alterar cargos.",
-                color=Cores.ERRO
+            await interaction.response.send_message(
+                embed=discord.Embed(title="❌ Permissão Negada", description="Você não tem permissão necessária para alterar cargos.", color=Cores.ERRO),
+                ephemeral=True,
             )
-            await interaction.response.send_message(embed=embed_erro, ephemeral=True)
             return
 
         cargo_selecionado = self.values[0]
 
         if cargo_selecionado >= interaction.guild.me.top_role:
-            embed_erro = discord.Embed(
-                title="❌ Hierarquia do Bot",
-                description="Este cargo é igual ou superior ao meu cargo mais alto. Não posso gerenciá-lo.",
-                color=Cores.ERRO
+            await interaction.response.send_message(
+                embed=discord.Embed(title="❌ Hierarquia do Bot", description="Este cargo é igual ou superior ao meu cargo mais alto.", color=Cores.ERRO),
+                ephemeral=True,
             )
-            await interaction.response.send_message(embed=embed_erro, ephemeral=True)
             return
 
         if cargo_selecionado >= interaction.user.top_role and not interaction.user.guild_permissions.administrator:
-            embed_erro = discord.Embed(
-                title="❌ Hierarquia de Membro",
-                description="Você não pode gerenciar um cargo que seja superior ou igual ao seu próprio cargo mais alto.",
-                color=Cores.ERRO
+            await interaction.response.send_message(
+                embed=discord.Embed(title="❌ Hierarquia de Membro", description="Você não pode gerenciar um cargo superior ou igual ao seu.", color=Cores.ERRO),
+                ephemeral=True,
             )
-            await interaction.response.send_message(embed=embed_erro, ephemeral=True)
             return
 
         try:
@@ -163,7 +155,6 @@ class SelectSetCargo(discord.ui.RoleSelect):
                     description=f"O cargo {cargo_selecionado.mention} foi removido com sucesso de {self.membro.mention}!",
                     color=Cores.ERRO
                 )
-                await interaction.response.send_message(embed=embed_sucesso, ephemeral=True)
             else:
                 await self.membro.add_roles(cargo_selecionado, reason=f"Alterado por {interaction.user.name}")
                 embed_sucesso = discord.Embed(
@@ -171,14 +162,12 @@ class SelectSetCargo(discord.ui.RoleSelect):
                     description=f"O cargo {cargo_selecionado.mention} foi atribuído com sucesso a {self.membro.mention}!",
                     color=Cores.SUCESSO
                 )
-                await interaction.response.send_message(embed=embed_sucesso, ephemeral=True)
+            await interaction.response.send_message(embed=embed_sucesso, ephemeral=True)
         except discord.Forbidden:
-            embed_erro = discord.Embed(
-                title="❌ Erro de Permissão",
-                description="Não tenho permissões suficientes no servidor para alterar este cargo específico.",
-                color=Cores.ERRO
+            await interaction.response.send_message(
+                embed=discord.Embed(title="❌ Erro de Permissão", description="Não tenho permissões suficientes para alterar este cargo.", color=Cores.ERRO),
+                ephemeral=True,
             )
-            await interaction.response.send_message(embed=embed_erro, ephemeral=True)
 
 
 class ViewSetCargo(discord.ui.View):
@@ -194,24 +183,19 @@ class Cargos(commands.Cog):
     async def cog_load(self):
         self.bot.add_view(ViewCriarCargo())
 
-    @commands.hybrid_command(
+    @app_commands.command(
         name="cargos",
-        aliases=["painel_cargos"],
         description="Abre o painel interativo com formulário para criar novos cargos."
     )
-    @commands.guild_only()
+    @app_commands.guild_only()
     @app_commands.default_permissions(manage_roles=True)
-    async def cargos(self, ctx):
-        """Envia um botão no chat que abre o formulário interativo de criação de cargos."""
-        await tentar_deletar_mensagem(ctx)
-
-        if not tem_permissao_acao(ctx, "cargos"):
-            embed = discord.Embed(
-                title="❌ Permissão Negada",
-                description="Você precisa possuir o cargo autorizado de Staff ou Cargos para criar cargos.",
-                color=Cores.ERRO
+    async def cargos(self, interaction: discord.Interaction):
+        if not tem_permissao_acao(interaction, "cargos"):
+            await responder_interacao(
+                interaction,
+                embed=discord.Embed(title="❌ Permissão Negada", description="Você precisa possuir o cargo autorizado de Staff ou Cargos.", color=Cores.ERRO),
+                ephemeral=True,
             )
-            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
         embed = discord.Embed(
@@ -223,26 +207,22 @@ class Cargos(commands.Cog):
             color=Cores.SUCESSO
         )
         embed.set_footer(text="Apenas membros autorizados podem usar este painel.")
-        await enviar_resposta(ctx, embed=embed, view=ViewCriarCargo(), ephemeral=True, delete_after=60)
+        await responder_interacao(interaction, embed=embed, view=ViewCriarCargo(), ephemeral=True)
 
-    @commands.hybrid_command(
+    @app_commands.command(
         name="setcargo",
         description="Adiciona ou remove cargos de um membro usando um seletor interativo."
     )
-    @commands.guild_only()
+    @app_commands.guild_only()
     @app_commands.default_permissions(manage_roles=True)
     @app_commands.describe(membro="Membro que terá os cargos gerenciados")
-    async def setcargo(self, ctx, membro: discord.Member):
-        """Abre um menu interativo de seleção de cargos para adicionar ou remover."""
-        await tentar_deletar_mensagem(ctx)
-
-        if not tem_permissao_acao(ctx, "cargos"):
-            embed = discord.Embed(
-                title="❌ Permissão Negada",
-                description="Você precisa possuir o cargo autorizado de Staff ou Cargos para alterar cargos.",
-                color=Cores.ERRO
+    async def setcargo(self, interaction: discord.Interaction, membro: discord.Member):
+        if not tem_permissao_acao(interaction, "cargos"):
+            await responder_interacao(
+                interaction,
+                embed=discord.Embed(title="❌ Permissão Negada", description="Você precisa possuir o cargo autorizado de Staff ou Cargos.", color=Cores.ERRO),
+                ephemeral=True,
             )
-            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
         embed = discord.Embed(
@@ -252,7 +232,7 @@ class Cargos(commands.Cog):
         )
         embed.set_thumbnail(url=membro.display_avatar.url)
         embed.set_footer(text="O menu de seleção expira automaticamente em 60 segundos.")
-        await enviar_resposta(ctx, embed=embed, view=ViewSetCargo(membro), ephemeral=True, delete_after=60)
+        await responder_interacao(interaction, embed=embed, view=ViewSetCargo(membro), ephemeral=True)
 
 
 async def setup(bot):

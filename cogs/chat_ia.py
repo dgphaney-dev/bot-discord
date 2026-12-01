@@ -16,19 +16,14 @@ from config import (
     GEMINI_API_KEY,
     GEMINI_MODELO,
     IA_MAX_HISTORICO,
-    PREFIXO,
-    TEMPO_DELETE_ERRO,
-    TEMPO_DELETE_SUCESSO,
 )
-from utils.helpers import enviar_resposta, tem_permissao_acao, tentar_deletar_mensagem
+from utils.helpers import responder_interacao, tem_permissao_acao
 
 logger = logging.getLogger("bot.chat_ia")
 
-# Arquivos para persistência de dados
 ARQUIVO_CANAL_IA = Path(__file__).resolve().parent.parent / "data" / "chat_ia.json"
 ARQUIVO_PERSONALIDADE_IA = Path(__file__).resolve().parent.parent / "data" / "personalidade_ia.json"
 
-# Personagens pré-configurados para escolha rápida
 PRESETS_PERSONALIDADE = {
     "aspas": {
         "nome": "Aspas",
@@ -137,7 +132,7 @@ class ModalCriarPersonagem(discord.ui.Modal, title="🎭 Customizar Personagem d
             ),
             color=Cores.SUCESSO
         )
-        embed.set_footer(text="Mencione o bot ou use /ia para conversar com o novo personagem!")
+        embed.set_footer(text="Use /ia ou mencione o bot para conversar com o novo personagem!")
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
@@ -193,7 +188,7 @@ class SelectPresetPersonagem(discord.ui.Select):
             ),
             color=cor_embed
         )
-        embed.set_footer(text="Mencione o bot no chat ou use /ia!")
+        embed.set_footer(text="Use /ia ou mencione o bot no chat!")
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
@@ -239,16 +234,13 @@ class ChatIA(commands.Cog):
         self.personalidades = carregar_dados_json(ARQUIVO_PERSONALIDADE_IA)
 
     def obter_canal_ia(self, guild_id: int) -> int | None:
-        """Retorna o ID do canal exclusivo de IA configurado para a guilda."""
         dados = self.config_canais.get(str(guild_id), {})
         return dados.get("canal_id")
 
     def obter_personagem(self, guild_id: int) -> dict:
-        """Retorna os dados do personagem ativo para o servidor."""
         return self.personalidades.get(str(guild_id), PRESETS_PERSONALIDADE["aspas"])
 
     def construir_prompt_sistema(self, guild_id: int) -> str:
-        """Gera a instrução do sistema dinâmica com o personagem e gírias do servidor."""
         p = self.obter_personagem(guild_id)
         return (
             f"Você é {p['nome']}, {p['descricao']}. "
@@ -262,7 +254,6 @@ class ChatIA(commands.Cog):
         )
 
     def sanitizar_historico(self, historico: list[dict]) -> list[dict]:
-        """Garante que o histórico alterne estritamente entre user e model para a API do Gemini."""
         valido = []
         ultimo_papel = None
         for item in historico:
@@ -279,12 +270,10 @@ class ChatIA(commands.Cog):
         return valido
 
     async def gerar_resposta_gemini(self, historico: list[dict], guild_id: int) -> tuple[str | None, str | None]:
-        """Envia o histórico com o prompt do personagem para a API do Gemini com fallback rápido."""
         api_key = GEMINI_API_KEY
         if not api_key:
             return None, "CHAVE_NAO_CONFIGURADA"
 
-        # Modelos atuais disponíveis na API do Gemini em ordem de velocidade e estabilidade
         modelos = [
             GEMINI_MODELO,
             "gemini-2.5-flash",
@@ -340,11 +329,9 @@ class ChatIA(commands.Cog):
                                 return None, "CHAVE_INVALIDA"
                             print(f"[IA] ⚠️ Erro {resp.status} em {modelo}: {dados_erro[:80]}", flush=True)
                             continue
-
                         else:
                             print(f"[IA] ⚠️ Status {resp.status} em {modelo}. Tentando próximo...", flush=True)
                             continue
-
                 except asyncio.TimeoutError:
                     print(f"[IA] ⏱️ Timeout em {modelo}. Tentando próximo...", flush=True)
                     continue
@@ -355,14 +342,12 @@ class ChatIA(commands.Cog):
         return "Eita, deu um tilt rápido aqui no raciocínio. Manda de novo que agora vai!", None
 
     def limpar_mencao_bot(self, texto: str) -> str:
-        """Remove a menção do bot (<@ID> ou <@!ID>) do início ou meio da mensagem."""
         if not self.bot.user:
             return texto.strip()
         padrao = rf"<@!?{self.bot.user.id}>"
         return re.sub(padrao, "", texto).strip()
 
     async def _processar_prompt_ia(self, canal_id: int, guild_id: int, autor_nome: str, texto_usuario: str):
-        """Processa histórico e consulta o Gemini de forma compartilhada entre /ia e menções."""
         historico_canal = self.historicos[canal_id]
         historico_canal.append({
             "role": "user",
@@ -386,56 +371,55 @@ class ChatIA(commands.Cog):
         return resposta, None
 
     # ========================================================
-    # COMANDO HYBRID: /ia (Funciona mesmo sem Message Content Intent!)
+    # /ia (COMANDO SLASH PRINCIPAL PARA CONVERSA)
     # ========================================================
-    @commands.hybrid_command(
+    @app_commands.command(
         name="ia",
-        aliases=["perguntar", "chat"],
         description="Converse com a Inteligência Artificial do servidor."
     )
-    @commands.guild_only()
+    @app_commands.guild_only()
     @app_commands.describe(pergunta="Sua pergunta ou mensagem para a IA")
-    async def ia_comando(self, ctx, *, pergunta: str):
-        """Permite conversar com a IA por comando Slash (/) sem depender de intents extras."""
-        await tentar_deletar_mensagem(ctx)
-
+    async def ia_comando(self, interaction: discord.Interaction, pergunta: str):
         if not GEMINI_API_KEY:
-            embed_aviso = discord.Embed(
-                title="🤖 Inteligência Artificial",
-                description="A chave `GEMINI_API_KEY` ainda não foi configurada no `.env`.",
-                color=Cores.AVISO
+            await responder_interacao(
+                interaction,
+                embed=discord.Embed(
+                    title="🤖 Inteligência Artificial",
+                    description="A chave `GEMINI_API_KEY` ainda não foi configurada no `.env`.",
+                    color=Cores.AVISO,
+                ),
+                ephemeral=True,
             )
-            await enviar_resposta(ctx, embed=embed_aviso, ephemeral=True, delete_after=20)
             return
 
-        if getattr(ctx, "interaction", None):
-            await ctx.defer()
+        await interaction.response.defer()
 
-        resposta, erro = await self._processar_prompt_ia(ctx.channel.id, ctx.guild.id, ctx.author.display_name, pergunta)
+        resposta, erro = await self._processar_prompt_ia(
+            interaction.channel.id,
+            interaction.guild.id,
+            interaction.user.display_name,
+            pergunta,
+        )
 
         if erro == "CHAVE_INVALIDA":
-            embed_err = discord.Embed(
-                title="❌ Chave da API Inválida",
-                description="A chave `GEMINI_API_KEY` configurada no arquivo `.env` é inválida.",
-                color=Cores.ERRO
+            await responder_interacao(
+                interaction,
+                embed=discord.Embed(
+                    title="❌ Chave da API Inválida",
+                    description="A chave `GEMINI_API_KEY` configurada no arquivo `.env` é inválida.",
+                    color=Cores.ERRO,
+                ),
+                ephemeral=True,
             )
-            await enviar_resposta(ctx, embed=embed_err, ephemeral=True, delete_after=20)
             return
 
         texto_final = resposta or "Eita, deu um tilt aqui agora. Manda de novo?"
-        await enviar_resposta(ctx, content=texto_final[:2000])
+        await responder_interacao(interaction, content=texto_final[:2000])
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message):
-        """Monitora mensagens para responder menções, replies e canal de IA."""
-        if message.author.bot or not message.guild:
-            return
-
-        if not message.content:
-            return
-
-        prefixo_atual = getattr(self.bot, "custom_prefix", None) or PREFIXO
-        if message.content.startswith(prefixo_atual):
+        """Responde quando o bot é mencionado (@Bot) ou no canal dedicado (se Message Content ativa)."""
+        if message.author.bot or not message.guild or not message.content:
             return
 
         canal_ia_id = self.obter_canal_ia(message.guild.id)
@@ -470,16 +454,7 @@ class ChatIA(commands.Cog):
             await message.reply(random.choice(respostas_curtas), mention_author=False)
             return
 
-        if not texto_usuario:
-            return
-
-        if not GEMINI_API_KEY:
-            embed_aviso = discord.Embed(
-                title="🤖 Inteligência Artificial",
-                description="A chave de API gratuita ainda não foi configurada no `.env`.",
-                color=Cores.AVISO
-            )
-            await message.reply(embed=embed_aviso, mention_author=False, delete_after=20)
+        if not texto_usuario or not GEMINI_API_KEY:
             return
 
         async with message.channel.typing():
@@ -491,12 +466,6 @@ class ChatIA(commands.Cog):
             )
 
             if erro == "CHAVE_INVALIDA":
-                embed_err = discord.Embed(
-                    title="❌ Chave da API Inválida",
-                    description="A chave `GEMINI_API_KEY` configurada no arquivo `.env` é inválida.",
-                    color=Cores.ERRO
-                )
-                await message.reply(embed=embed_err, mention_author=False, delete_after=20)
                 return
 
             msg_final = resposta or "Eita, deu um tilt aqui agora. Manda de novo?"
@@ -507,29 +476,24 @@ class ChatIA(commands.Cog):
                     await message.reply(chunk, mention_author=False)
 
     # ========================================================
-    # COMANDO: PAINEL INTERATIVO DE PERSONAGEM (/personagem)
+    # /personagem
     # ========================================================
-    @commands.hybrid_command(
+    @app_commands.command(
         name="personagem",
-        aliases=["personalidade", "setpersonagem", "iapersonagem"],
         description="Escolhe ou customiza a personalidade da Inteligência Artificial."
     )
-    @commands.guild_only()
+    @app_commands.guild_only()
     @app_commands.default_permissions(administrator=True)
-    async def painel_personagem(self, ctx):
-        """Abre o menu interativo para escolher ou customizar a personalidade da IA."""
-        await tentar_deletar_mensagem(ctx)
-
-        if not tem_permissao_acao(ctx, "customizacao") and not ctx.author.guild_permissions.administrator:
-            embed = discord.Embed(
-                title="❌ Sem Permissão",
-                description="Você precisa de permissão de Administrador ou do cargo de customização para alterar a personalidade da IA.",
-                color=Cores.ERRO
+    async def painel_personagem(self, interaction: discord.Interaction):
+        if not tem_permissao_acao(interaction, "customizacao") and not interaction.user.guild_permissions.administrator:
+            await responder_interacao(
+                interaction,
+                embed=discord.Embed(title="❌ Sem Permissão", description="Você precisa de permissão de Administrador ou do cargo de customização.", color=Cores.ERRO),
+                ephemeral=True,
             )
-            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
-        atual = self.obter_personagem(ctx.guild.id)
+        atual = self.obter_personagem(interaction.guild.id)
 
         embed = discord.Embed(
             title="🎭 Configuração de Personagem da IA",
@@ -544,53 +508,51 @@ class ChatIA(commands.Cog):
             ),
             color=Cores.INFO
         )
-        if ctx.guild.icon:
-            embed.set_thumbnail(url=ctx.guild.icon.url)
+        if interaction.guild.icon:
+            embed.set_thumbnail(url=interaction.guild.icon.url)
         embed.set_footer(text="A IA continuará sabendo de tudo, mas sempre falará com a vibe desse personagem!")
 
-        view = ViewPainelPersonalidade(self, ctx.guild.id, ctx.author.id)
-        await enviar_resposta(ctx, embed=embed, view=view, ephemeral=True, delete_after=180)
+        view = ViewPainelPersonalidade(self, interaction.guild.id, interaction.user.id)
+        await responder_interacao(interaction, embed=embed, view=view, ephemeral=True)
 
     # ========================================================
-    # COMANDO: CANAL EXCLUSIVO DE IA (/setcanalia)
+    # /setcanalia
     # ========================================================
-    @commands.hybrid_command(
+    @app_commands.command(
         name="setcanalia",
-        aliases=["canalia", "ia_canal"],
         description="Define ou desativa o canal exclusivo onde a IA conversa livremente."
     )
-    @commands.guild_only()
+    @app_commands.guild_only()
     @app_commands.default_permissions(administrator=True)
     @app_commands.describe(
         canal="Canal exclusivo de texto para a IA",
         desativar="Defina como True para desativar o canal exclusivo"
     )
-    async def set_canal_ia(self, ctx, canal: Optional[discord.TextChannel] = None, desativar: bool = False):
-        """Define ou desativa um canal exclusivo onde a IA conversa sem precisar ser marcada."""
-        await tentar_deletar_mensagem(ctx)
-
-        if not tem_permissao_acao(ctx, "customizacao") and not ctx.author.guild_permissions.administrator:
-            embed = discord.Embed(
-                title="❌ Sem Permissão",
-                description="Você precisa de permissão de Administrador para configurar o canal da IA.",
-                color=Cores.ERRO
+    async def set_canal_ia(self, interaction: discord.Interaction, canal: Optional[discord.TextChannel] = None, desativar: bool = False):
+        if not tem_permissao_acao(interaction, "customizacao") and not interaction.user.guild_permissions.administrator:
+            await responder_interacao(
+                interaction,
+                embed=discord.Embed(title="❌ Sem Permissão", description="Você precisa de permissão de Administrador para configurar o canal da IA.", color=Cores.ERRO),
+                ephemeral=True,
             )
-            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
-        guild_id_str = str(ctx.guild.id)
+        guild_id_str = str(interaction.guild.id)
 
         if desativar:
             if guild_id_str in self.config_canais:
                 self.config_canais.pop(guild_id_str, None)
                 salvar_dados_json(ARQUIVO_CANAL_IA, self.config_canais)
 
-            embed = discord.Embed(
-                title="🗑️ Canal de IA Desativado",
-                description="O canal exclusivo foi desativado. O bot agora responde apenas via `/ia`, menções ou replies.",
-                color=Cores.SUCESSO
+            await responder_interacao(
+                interaction,
+                embed=discord.Embed(
+                    title="🗑️ Canal de IA Desativado",
+                    description="O canal exclusivo foi desativado. O bot agora responde via `/ia` ou menções.",
+                    color=Cores.SUCESSO,
+                ),
+                ephemeral=True,
             )
-            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_SUCESSO)
             return
 
         if canal is not None:
@@ -601,52 +563,51 @@ class ChatIA(commands.Cog):
                 title="🤖 Canal da IA Configurado!",
                 description=(
                     f"O canal {canal.mention} agora é o canal exclusivo de Inteligência Artificial!\n\n"
-                    "Qualquer mensagem enviada lá será respondida pelo bot diretamente (quando Message Content Intent estiver ativa)."
+                    "Mensagens lá serão respondidas diretamente (quando `INTENT_MESSAGE_CONTENT` estiver ativa)."
                 ),
                 color=Cores.SUCESSO
             )
             embed.set_footer(text="Use '/setcanalia desativar:True' para desativar a qualquer momento.")
-            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_SUCESSO)
+            await responder_interacao(interaction, embed=embed, ephemeral=True)
             return
 
-        canal_atual_id = self.obter_canal_ia(ctx.guild.id)
-        canal_atual = ctx.guild.get_channel(canal_atual_id) if canal_atual_id else None
+        canal_atual_id = self.obter_canal_ia(interaction.guild.id)
+        canal_atual = interaction.guild.get_channel(canal_atual_id) if canal_atual_id else None
 
         embed = discord.Embed(
             title="🤖 Status do Canal de IA",
             description=(
                 f"**Canal Atual:** {canal_atual.mention if canal_atual else '*Nenhum canal exclusivo configurado*'}\n\n"
-                "**Como configurar:**\n"
-                "• `/setcanalia canal:#nome-do-canal` — Ativa o canal exclusivo\n"
-                "• `/setcanalia desativar:True` — Desativa o canal exclusivo\n"
-                "• `/ia pergunta:...` — Conversa direto em qualquer canal"
+                "**Como usar:**\n"
+                "• `/ia pergunta:...` — Conversa direto em qualquer canal\n"
+                "• `/setcanalia canal:#chat` — Ativa canal exclusivo\n"
+                "• `/setcanalia desativar:True` — Desativa o canal exclusivo"
             ),
             color=Cores.INFO
         )
-        await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=30)
+        await responder_interacao(interaction, embed=embed, ephemeral=True)
 
     # ========================================================
-    # COMANDO: LIMPAR MEMÓRIA/HISTÓRICO DA CONVERSA (/limparconversa)
+    # /limparconversa
     # ========================================================
-    @commands.hybrid_command(
+    @app_commands.command(
         name="limparconversa",
-        aliases=["resetia", "resetconversa"],
         description="Limpa o histórico recente de memória da IA no canal atual."
     )
-    @commands.guild_only()
-    async def limpar_conversa(self, ctx):
-        """Limpa o histórico recente de memória da IA no canal atual."""
-        await tentar_deletar_mensagem(ctx)
+    @app_commands.guild_only()
+    async def limpar_conversa(self, interaction: discord.Interaction):
+        if interaction.channel.id in self.historicos:
+            del self.historicos[interaction.channel.id]
 
-        if ctx.channel.id in self.historicos:
-            del self.historicos[ctx.channel.id]
-
-        embed = discord.Embed(
-            title="🧹 Memória da IA Reiniciada",
-            description="O histórico de conversas recente deste canal foi limpo com sucesso! A IA iniciará um novo assunto.",
-            color=Cores.SUCESSO
+        await responder_interacao(
+            interaction,
+            embed=discord.Embed(
+                title="🧹 Memória da IA Reiniciada",
+                description="O histórico de conversas recente deste canal foi limpo com sucesso!",
+                color=Cores.SUCESSO,
+            ),
+            ephemeral=True,
         )
-        await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_SUCESSO)
 
 
 async def setup(bot):

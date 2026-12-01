@@ -1,47 +1,48 @@
-# Bot Discord Modular & Profissional
+# Bot Discord Modular & Profissional (100% Slash Commands `/`)
 
-Bot completo para Discord em Python, desenvolvido com arquitetura modular de **Cogs**, interface rica com **Discord UI (Modais, Seletores, Botões Interativos)**, integração com **Google Gemini AI**, badges oficiais e sistema de permissões estritas por cargo.
+Bot completo para Discord em Python, desenvolvido com arquitetura modular de **Cogs**, interface rica com **Slash Commands (`/`)**, **Discord UI (Modais, Seletores, Botões Interativos)**, integração com **Google Gemini AI**, badges oficiais e sistema de permissões estritas por cargo.
 
 ---
 
 ## Funcionalidades Principais
 
-- **Gestão de Staff & Permissões Estritas (`!staff`):**
+- **Gestão de Staff & Permissões Estritas (`/staff`, `/setperm`, `/remperm`):**
   - Painel interativo com 3 páginas para configurar cargos autorizados em cada módulo.
   - Botão de aplicação em lote (*Aplicar nesta Página*).
-  - Modo 100% estrito: somente quem possui os cargos cadastrados pode usar as ações do bot.
+  - Modo estrito: somente quem possui os cargos cadastrados pode usar as ações do bot.
 
-- **Sistema VIP Avançado (`!setvip`, `!vip`, `!painelvip`):**
+- **Sistema VIP Avançado (`/setvip`, `/removervip`, `/vip`, `/painelvip`):**
   - Atribuição com seleção de dias via Modal interativo (`30`, `60`, `365` ou `0` para permanente).
   - Verificação e expiração automática de VIPs em segundo plano (remove cargos, call privada e avisa na DM).
-  - Cargos personalizados com nome e cor hex editáveis pelo próprio membro VIP.
+  - Cargos personalizados com nome, cor hex e ícone editáveis pelo próprio membro VIP.
   - Vagas de amigos configuráveis por plano.
 
-- **Informações & Perfis (`!userinfo`, `!serverinfo`, `!avatar`, `!userbanner`):**
-  - Busca de qualquer usuário no Discord por **ID direto**, menção ou nome.
+- **Informações & Perfis (`/userinfo`, `/serverinfo`, `/avatar`, `/userbanner`):**
+  - Busca de qualquer usuário no Discord por **ID direto** ou seleção de membro.
   - Exibição de **Badges Oficiais do Discord** lado a lado no perfil (*Server Booster, Nitro, Legacy Username, HypeSquad, Active Developer, etc.*).
   - Cálculo exato da evolução do Server Booster: distintivo atual, próximo nível, dias restantes e barra de progresso.
 
 - **Moderação Completa & Auditoria:**
-  - `!ban`, `!unban`, `!kick`, `!mute`, `!unmute`.
-  - Sistema de advertências (`!warn`, `!warns`, `!unwarn`).
-  - Canal de registros e auditoria da Staff (`!setlogs`).
+  - `/ban`, `/unban`, `/kick`, `/mute` (Timeout oficial do Discord), `/unmute`, `/setimg`, `/minhasimagens`.
+  - Sistema de advertências (`/warn`, `/warns`, `/unwarn`).
+  - Canal de registros e auditoria da Staff (`/setlogs`).
+  - Limpeza em massa (`/clear`).
 
 - **Gestão de Canais & Suporte:**
-  - `!lock` e `!unlock` para trancar/destrancar canais de texto.
-  - `!slowmode` para controle de fluxo.
-  - Central de tickets privada com criação de canais em categoria e encerramento com botão (`!painelticket`).
+  - `/lock` e `/unlock` para trancar/destrancar canais de texto.
+  - `/slowmode` para controle de fluxo.
+  - Central de tickets privada persistente (`/painelticket`).
 
 - **Boas-Vindas & Auto-Role:**
-  - Mensagens de entrada customizadas (`!setwelcome`).
-  - Entrega automática de cargo inicial para novos membros (`!setautorole`).
+  - Mensagens de entrada customizadas (`/setwelcome`).
+  - Entrega automática de cargo inicial para novos membros (`/setautorole`).
 
 - **Inteligência Artificial (Google Gemini):**
-  - Respostas descontraídas e sem textão marcando o bot ou respondendo mensagens.
-  - Gerenciamento de personagens e personalidades (`!personagem`).
+  - Conversa direta via `/ia` (sem precisar de `Message Content Intent`) ou menção `@Bot`.
+  - Gerenciamento de personagens e personalidades (`/personagem`, `/setcanalia`, `/limparconversa`).
 
-- **AutoMod:**
-  - Proteção automática contra convites não autorizados, links suspeitos e spam.
+- **AutoMod Nativo (`/automod`):**
+  - Regras oficiais via Discord AutoMod API (anti-convites, anti-menções em massa e filtro de ofensas).
 
 ---
 
@@ -49,27 +50,28 @@ Bot completo para Discord em Python, desenvolvido com arquitetura modular de **C
 
 ```text
 ├── cogs/                  # Módulos independentes do bot
-│   ├── automod.py         # Proteção contra links, convites e spam
-│   ├── canais.py          # Controle de canais (lock, unlock, slowmode)
-│   ├── cargos.py          # Criação e gestão interativa de cargos
-│   ├── chat_ia.py         # Conversação inteligente com Google Gemini
+│   ├── api_server.py      # API Web e WebSocket da Cypher X Dashboard
+│   ├── automod.py         # Regras nativas do AutoMod do Discord
+│   ├── canais.py          # Controle de canais (/lock, /unlock, /slowmode)
+│   ├── cargos.py          # Criação e gestão interativa de cargos (/cargos, /setcargo)
+│   ├── chat_ia.py         # Conversação inteligente com Google Gemini (/ia, /personagem)
 │   ├── custom_bot.py      # Customização de avatar, banner e nome do bot
 │   ├── info.py            # Informações detalhadas de perfil, badges e servidor
 │   ├── logs.py            # Canal oficial de auditoria e registros da Staff
-│   ├── moderacao.py       # Punições (ban, kick, mute temporário)
-│   ├── painel.py          # Central interativa de ajuda e comandos (!painel)
-│   ├── permissoes.py      # Painel de permissões por cargo (!staff)
-│   ├── purge.py           # Limpeza em lote de mensagens (!clear)
-│   ├── slash_commands.py  # Comandos de barra (/ping, etc.)
-│   ├── tickets.py         # Sistema de tickets de atendimento privado
+│   ├── moderacao.py       # Punições (/ban, /kick, /mute via Timeout oficial)
+│   ├── painel.py          # Central interativa de ajuda (/ajuda, /cores)
+│   ├── permissoes.py      # Painel de permissões por cargo (/staff)
+│   ├── purge.py           # Limpeza em lote de mensagens (/clear)
+│   ├── slash_commands.py  # Comandos utilitários (/ping, /sync)
+│   ├── tickets.py         # Sistema de tickets persistente (/painelticket)
 │   ├── vip.py             # Sistema VIP completo com cargos, calls e validade
 │   ├── warns.py           # Sistema de advertências e histórico
 │   └── welcome.py         # Boas-vindas e auto-role
 │
 ├── data/                  # Armazenamento de dados e configurações JSON
-├── utils/                 # Funções utilitárias e checagem de permissões
-├── config.py              # Centralização de configurações e cores
-├── main.py                # Ponto de entrada e inicialização do bot
+├── utils/                 # Funções utilitárias, streaming e permissões
+├── config.py              # Centralização de configurações, intents e cores
+├── main.py                # Ponto de entrada e inicialização 100% Slash
 ├── requirements.txt       # Dependências Python
 ├── .env.example           # Modelo de variáveis de ambiente
 └── .gitignore             # Proteção de arquivos confidenciais

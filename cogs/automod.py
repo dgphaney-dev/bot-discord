@@ -1,8 +1,8 @@
 import discord
 from discord import app_commands
 from discord.ext import commands
-from config import Cores, TEMPO_DELETE_ERRO
-from utils.helpers import enviar_resposta, tentar_deletar_mensagem
+from config import Cores
+from utils.helpers import responder_interacao
 
 
 class AutoModCog(commands.Cog, name="AutoMod"):
@@ -11,34 +11,33 @@ class AutoModCog(commands.Cog, name="AutoMod"):
     def __init__(self, bot):
         self.bot = bot
 
-    @commands.hybrid_command(
+    @app_commands.command(
         name="automod",
-        aliases=["configautomod", "regrasautomod"],
         description="Gerencia as regras oficiais do AutoMod nativo do Discord."
     )
-    @commands.guild_only()
+    @app_commands.guild_only()
     @app_commands.default_permissions(manage_guild=True)
-    @commands.has_permissions(manage_guild=True)
-    async def automod(self, ctx):
-        """Abre o painel interativo de configuração de regras oficiais do AutoMod."""
-        await tentar_deletar_mensagem(ctx)
-
-        guild = ctx.guild
+    @app_commands.checks.has_permissions(manage_guild=True)
+    async def automod(self, interaction: discord.Interaction):
+        guild = interaction.guild
         try:
             regras = await guild.fetch_automod_rules()
         except discord.Forbidden:
-            embed = discord.Embed(
-                title="❌ Permissão Insuficiente",
-                description="O bot precisa da permissão de **Gerenciar Servidor (Manage Server)** para gerenciar o AutoMod.",
-                color=Cores.ERRO
+            await responder_interacao(
+                interaction,
+                embed=discord.Embed(
+                    title="❌ Permissão Insuficiente",
+                    description="O bot precisa da permissão de **Gerenciar Servidor (Manage Server)** para gerenciar o AutoMod.",
+                    color=Cores.ERRO,
+                ),
+                ephemeral=True,
             )
-            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
         embed = discord.Embed(
             title="🛡️  GERENCIADOR OFICIAL DE AUTOMOD",
             description=(
-                f"Olá {ctx.author.mention}, configure as regras de moderação automática nativas do Discord!\n\n"
+                f"Olá {interaction.user.mention}, configure as regras de moderação automática nativas do Discord!\n\n"
                 "Ao utilizar a API oficial do Discord AutoMod, a proteção atua em tempo real sem depender da leitura de mensagens comuns.\n"
                 "──────────────────────────────────────────────"
             ),
@@ -60,26 +59,15 @@ class AutoModCog(commands.Cog, name="AutoMod"):
             value=(
                 "• 🚫 **Anti-Convites:** Bloqueia links de outros servidores (`discord.gg`)\n"
                 "• 📢 **Anti-Mass Mention:** Bloqueia mensagens com mais de 5 menções\n"
-                "• 🤬 **Anti-Spam / Palavrões:** Ativa o filtro nativo de linguagem ofensiva\n"
+                "• 🤬 **Filtro de Ofensas:** Ativa o filtro nativo de linguagem ofensiva\n"
                 "• 🗑️ **Remover Regras:** Exclui regras criadas pelo bot"
             ),
             inline=False
         )
         embed.set_footer(text="Requer permissão de Gerenciar Servidor • Discord AutoMod API")
 
-        view = ViewPainelAutoMod(self, ctx.author)
-        await enviar_resposta(ctx, embed=embed, view=view, ephemeral=True, delete_after=120)
-
-    @automod.error
-    async def automod_error(self, ctx, error):
-        await tentar_deletar_mensagem(ctx)
-        if isinstance(error, commands.MissingPermissions):
-            embed = discord.Embed(
-                title="❌ Permissão Negada",
-                description="Você precisa ter permissão de `Gerenciar Servidor` para configurar o AutoMod.",
-                color=Cores.ERRO
-            )
-            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
+        view = ViewPainelAutoMod(self, interaction.user)
+        await responder_interacao(interaction, embed=embed, view=view, ephemeral=True)
 
 
 class ViewPainelAutoMod(discord.ui.View):

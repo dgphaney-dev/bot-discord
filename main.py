@@ -19,29 +19,24 @@ if str(diretorio_base) not in sys.path:
     sys.path.insert(0, str(diretorio_base))
 
 from config import (
-    AUTO_DELETE_COMANDOS,
+    ATIVIDADE_TEXTO,
     Cores,
     INTENTS,
     STATUS_DISCORD,
-    TEMPO_DELETE_ERRO,
     TOKEN,
-    obter_atividade_texto,
-    obter_prefixo_salvo,
 )
 
 
-def get_prefix(bot_instance, message):
-    """Resolve o prefixo dinamicamente para cada mensagem em tempo real."""
-    prefix = getattr(bot_instance, "custom_prefix", None) or obter_prefixo_salvo()
-    return commands.when_mentioned_or(prefix)(bot_instance, message)
+def _sem_prefixo(bot_instance, message):
+    """Desabilita totalmente comandos por prefixo; o bot opera 100% via Slash (/)."""
+    return []
 
 
 def criar_bot(intents: discord.Intents) -> commands.Bot:
-    """Instancia o Bot seguindo boas práticas e segurança contra menções em massa."""
-    bot_inst = commands.Bot(
-        command_prefix=get_prefix,
+    """Instancia o Bot operando 100% com Slash Commands (/) e menções seguras."""
+    return commands.Bot(
+        command_prefix=_sem_prefixo,
         intents=intents,
-        case_insensitive=True,
         help_command=None,
         allowed_mentions=discord.AllowedMentions(
             everyone=False,
@@ -50,8 +45,6 @@ def criar_bot(intents: discord.Intents) -> commands.Bot:
             replied_user=False,
         ),
     )
-    bot_inst.custom_prefix = obter_prefixo_salvo()
-    return bot_inst
 
 
 bot = criar_bot(INTENTS)
@@ -73,7 +66,7 @@ def registrar_eventos(bot_inst: commands.Bot):
 
     @bot_inst.tree.error
     async def on_app_command_error(interaction: discord.Interaction, error: app_commands.AppCommandError):
-        """Tratamento global para erros em Slash Commands (evita 'O aplicativo não respondeu')."""
+        """Tratamento global para erros em Slash Commands."""
         erro_real = getattr(error, "original", error)
 
         if isinstance(error, app_commands.MissingPermissions):
@@ -109,7 +102,8 @@ def registrar_eventos(bot_inst: commands.Bot):
                 color=Cores.ERRO,
             )
         else:
-            print(f"⚠️ [Slash Error] /{interaction.command.name if interaction.command else 'desconhecido'}: {erro_real}")
+            nome_cmd = interaction.command.name if interaction.command else "desconhecido"
+            print(f"⚠️ [Slash Error] /{nome_cmd}: {erro_real}")
             embed = discord.Embed(
                 title="❌ Erro ao Executar Comando",
                 description=f"Ocorreu uma falha inesperada:\n`{erro_real}`",
@@ -125,6 +119,12 @@ def registrar_eventos(bot_inst: commands.Bot):
             pass
 
     @bot_inst.event
+    async def on_app_command_completion(interaction: discord.Interaction, command: app_commands.Command):
+        """Log de confirmação de Slash Command executado com sucesso."""
+        canal_nome = getattr(interaction.channel, "name", "DM")
+        print(f"✅ [Slash /] '/{command.name}' por {interaction.user.name} em #{canal_nome}")
+
+    @bot_inst.event
     async def on_ready():
         """Disparado quando o bot se conecta com sucesso ao Discord."""
         print("=" * 50)
@@ -133,117 +133,15 @@ def registrar_eventos(bot_inst: commands.Bot):
         print(f"🌐 Servidores Conectados: {len(bot_inst.guilds)}")
         for g in bot_inst.guilds:
             print(f"   🏠 {g.name} (ID: {g.id})")
-        prefixo_atual = getattr(bot_inst, "custom_prefix", obter_prefixo_salvo())
-        print(f"⚡ Prefixo Atual: {prefixo_atual}")
-        print(f"🛡️ Intents Privilegiadas -> MessageContent: {bot_inst.intents.message_content} | Members: {bot_inst.intents.members} | Presences: {bot_inst.intents.presences}")
+        print("⚡ Modo de Comandos: 100% Slash Commands (/) — Sem prefixo")
+        print(f"🛡️ Intents -> MessageContent: {bot_inst.intents.message_content} | Members: {bot_inst.intents.members} | Presences: {bot_inst.intents.presences}")
         print("=" * 50)
 
-        texto_atividade = obter_atividade_texto(prefixo_atual)
-        atividade = discord.Game(name=texto_atividade)
+        atividade = discord.Game(name=ATIVIDADE_TEXTO)
         await bot_inst.change_presence(
             status=STATUS_DISCORD,
             activity=atividade,
         )
-
-    @bot_inst.event
-    async def on_message(message: discord.Message):
-        """Monitora mensagens apenas quando Message Content Intent está ativa."""
-        if message.author.bot:
-            return
-
-        prefixo_atual = getattr(bot_inst, "custom_prefix", None) or obter_prefixo_salvo()
-        if message.content and message.content.startswith(prefixo_atual):
-            canal_nome = getattr(message.channel, "name", "DM")
-            print(f"⚡ [Comando Recebido] {message.author.name} em #{canal_nome}: '{message.content}'")
-
-        await bot_inst.process_commands(message)
-
-    @bot_inst.before_invoke
-    async def auto_deletar_comando(ctx):
-        """Apaga automaticamente a mensagem de comandos por texto (nunca em Slash Commands)."""
-        if AUTO_DELETE_COMANDOS and getattr(ctx, "interaction", None) is None:
-            try:
-                if ctx.message:
-                    await ctx.message.delete()
-            except (discord.Forbidden, discord.NotFound, discord.HTTPException, AttributeError):
-                pass
-
-    @bot_inst.event
-    async def on_command_completion(ctx):
-        """Log de confirmação de comando executado com sucesso."""
-        canal_nome = getattr(ctx.channel, "name", "DM")
-        tipo = "/" if getattr(ctx, "interaction", None) else "texto"
-        print(f"✅ [Comando Executado ({tipo})] '{ctx.command.name}' por {ctx.author.name} em #{canal_nome}")
-
-    @bot_inst.event
-    async def on_command_error(ctx, error):
-        """Tratamento global de exceções para comandos híbridos e de texto."""
-        if hasattr(ctx.command, "on_error"):
-            return
-
-        cog = ctx.cog
-        if cog and cog._get_overridden_method(cog.cog_command_error) is not None:
-            return
-
-        if isinstance(error, commands.CommandNotFound):
-            return
-
-        erro_real = getattr(error, "original", error)
-
-        if isinstance(error, commands.NoPrivateMessage):
-            embed = discord.Embed(
-                title="⚠️ Apenas em Servidores",
-                description="Este comando só pode ser utilizado dentro de um servidor.",
-                color=Cores.AVISO,
-            )
-        elif isinstance(error, commands.MissingPermissions):
-            embed = discord.Embed(
-                title="❌ Sem Permissão",
-                description="Você não tem permissão para executar este comando.",
-                color=Cores.ERRO,
-            )
-        elif isinstance(error, commands.BotMissingPermissions):
-            embed = discord.Embed(
-                title="❌ Permissão Insuficiente do Bot",
-                description="O bot não possui as permissões necessárias no servidor para executar esta ação.",
-                color=Cores.ERRO,
-            )
-        elif isinstance(error, commands.MissingRequiredArgument):
-            embed = discord.Embed(
-                title="❌ Argumento Faltando",
-                description=f"Uso incorreto: está faltando o parâmetro `{error.param.name}`.",
-                color=Cores.ERRO,
-            )
-        elif isinstance(error, commands.BadArgument):
-            embed = discord.Embed(
-                title="❌ Argumento Inválido",
-                description="Verifique os valores informados e tente novamente.",
-                color=Cores.ERRO,
-            )
-        elif isinstance(error, commands.CommandOnCooldown):
-            embed = discord.Embed(
-                title="⏳ Aguarde um Pouco",
-                description=f"Tente novamente em **{error.retry_after:.1f}s**.",
-                color=Cores.AVISO,
-            )
-        else:
-            print(f"⚠️ Erro no comando '{ctx.command}': {erro_real}")
-            embed = discord.Embed(
-                title="❌ Erro no Comando",
-                description=f"Ocorreu uma falha inesperada:\n`{erro_real}`",
-                color=Cores.ERRO,
-            )
-
-        try:
-            if getattr(ctx, "interaction", None):
-                if ctx.interaction.response.is_done():
-                    await ctx.interaction.followup.send(embed=embed, ephemeral=True)
-                else:
-                    await ctx.interaction.response.send_message(embed=embed, ephemeral=True)
-            else:
-                await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
-        except discord.HTTPException:
-            pass
 
 
 registrar_eventos(bot)
@@ -269,7 +167,7 @@ async def carregar_modulos(bot_inst: commands.Bot):
             print(f"  ❌ Falha ao carregar o módulo [{arquivo.name}]: {e}")
 
 
-async def iniciar_com_fallback(intents_iniciais: discord.Intents):
+async def iniciar_com_fallback():
     """Tenta iniciar o bot; caso faltem Intents Privilegiadas no Portal, faz fallback seguro."""
     global bot
     try:
@@ -279,9 +177,9 @@ async def iniciar_com_fallback(intents_iniciais: discord.Intents):
     except discord.errors.PrivilegedIntentsRequired:
         print("=" * 60)
         print("⚠️ AVISO DE CONFORMIDADE DISCORD:")
-        print("   Uma ou mais Intents Privilegiadas (Message Content, Members ou Presences)")
+        print("   Uma ou mais Intents Privilegiadas (Members ou Presences)")
         print("   não estão ativadas no Discord Developer Portal.")
-        print("   Reiniciando automaticamente no modo seguro (apenas Intents Padrão + Slash Commands '/')!")
+        print("   Reiniciando automaticamente no modo seguro (Intents Padrão + Slash Commands '/')!")
         print("=" * 60)
 
         intents_seguras = discord.Intents.default()
@@ -300,7 +198,7 @@ async def main():
         print("👉 Preencha o arquivo .env com seu DISCORD_TOKEN.")
         return
 
-    await iniciar_com_fallback(INTENTS)
+    await iniciar_com_fallback()
 
 
 if __name__ == "__main__":

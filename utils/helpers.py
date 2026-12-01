@@ -1,3 +1,4 @@
+import asyncio
 import json
 from pathlib import Path
 import re
@@ -75,15 +76,14 @@ def obter_cargo_permissao(guild_id: int, acao: str) -> int | None:
     return dados.get(str(guild_id), {}).get(acao.lower())
 
 
-def tem_permissao_acao(ctx_ou_interacao, acao: str) -> bool:
+def tem_permissao_acao(interaction: discord.Interaction, acao: str) -> bool:
     """
-    Verifica se o autor do comando/interação tem permissão para a ação especificada.
-    Compatível com commands.Context (prefixo/hybrid) e discord.Interaction.
+    Verifica se o usuário da interação tem permissão para a ação especificada.
     Regra estrita:
     - O usuário precisa possuir o cargo configurado para a ação ou o cargo geral de Staff.
     """
-    guild = getattr(ctx_ou_interacao, "guild", None)
-    usuario = getattr(ctx_ou_interacao, "author", None) or getattr(ctx_ou_interacao, "user", None)
+    guild = getattr(interaction, "guild", None)
+    usuario = getattr(interaction, "user", None) or getattr(interaction, "author", None)
     if not guild or not usuario or not hasattr(usuario, "roles"):
         return False
 
@@ -91,12 +91,10 @@ def tem_permissao_acao(ctx_ou_interacao, acao: str) -> bool:
     guild_id = guild.id
     roles_ids = {role.id for role in usuario.roles}
 
-    # 1. Verifica se possui o cargo geral de Staff configurado
     cargo_staff_id = obter_cargo_permissao(guild_id, "staff")
     if cargo_staff_id and cargo_staff_id in roles_ids:
         return True
 
-    # 2. Verifica se possui o cargo configurado especificamente para essa ação
     cargo_id = obter_cargo_permissao(guild_id, acao_limpa)
     if cargo_id and cargo_id in roles_ids:
         return True
@@ -104,9 +102,9 @@ def tem_permissao_acao(ctx_ou_interacao, acao: str) -> bool:
     return False
 
 
-def tem_permissao_mute(ctx_ou_interacao) -> bool:
+def tem_permissao_mute(interaction: discord.Interaction) -> bool:
     """Atalho de compatibilidade para verificar permissão de mute."""
-    return tem_permissao_acao(ctx_ou_interacao, "mute")
+    return tem_permissao_acao(interaction, "mute")
 
 
 def obter_avatar_url(usuario) -> str | None:
@@ -125,35 +123,20 @@ def obter_avatar_url(usuario) -> str | None:
     return None
 
 
-async def tentar_deletar_mensagem(ctx):
-    """
-    Tenta deletar a mensagem original apenas em comandos de texto (prefixo).
-    Ignora com segurança quando chamado via Slash Command (interaction).
-    """
-    if getattr(ctx, "interaction", None) is not None:
-        return
-    try:
-        if getattr(ctx, "message", None):
-            await ctx.message.delete()
-    except (discord.Forbidden, discord.NotFound, discord.HTTPException, AttributeError):
-        pass
-
-
-async def enviar_resposta(
-    ctx,
+async def responder_interacao(
+    interaction: discord.Interaction,
     content: str | None = None,
     *,
     embed: discord.Embed | None = None,
     view: discord.ui.View | None = None,
     ephemeral: bool = False,
-    delete_after: float | None = None,
+    auto_delete: float | None = None,
 ):
     """
-    Envia resposta de forma padronizada para comandos Hybrid (Slash e Prefixo):
-    - Em Slash Command: respeita `ephemeral` e evita `delete_after` em mensagens efêmeras.
-    - Em Comando de Prefixo: aplica `delete_after` para manter o chat limpo.
+    Envia resposta de forma segura em qualquer Slash Command (com ou sem defer prévio).
+    Se auto_delete > 0 e ephemeral=False, apaga a resposta após o tempo especificado.
     """
-    kwargs = {}
+    kwargs = {"ephemeral": ephemeral}
     if content is not None:
         kwargs["content"] = content
     if embed is not None:
@@ -161,16 +144,26 @@ async def enviar_resposta(
     if view is not None:
         kwargs["view"] = view
 
-    is_slash = getattr(ctx, "interaction", None) is not None
-    if is_slash:
-        kwargs["ephemeral"] = ephemeral
-        if not ephemeral and delete_after is not None:
-            kwargs["delete_after"] = delete_after
+    if interaction.response.is_done():
+        msg = await interaction.followup.send(**kwargs, wait=bool(auto_delete and not ephemeral))
     else:
-        if delete_after is not None:
-            kwargs["delete_after"] = delete_after
+        await interaction.response.send_message(**kwargs)
+        msg = None
 
-    return await ctx.send(**kwargs)
+    if auto_delete and not ephemeral:
+        async def _apagar_depois():
+            await asyncio.sleep(auto_delete)
+            try:
+                if msg is not None:
+                    await msg.delete()
+                else:
+                    await interaction.delete_original_response()
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                pass
+
+        asyncio.create_task(_apagar_depois())
+
+    return msg
 
 
 def criar_embed_erro(titulo: str, descricao: str) -> discord.Embed:
