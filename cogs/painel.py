@@ -134,6 +134,12 @@ class MenuPainel(discord.ui.Select):
                 emoji="🛡️",
                 value="antiraid"
             ),
+            discord.SelectOption(
+                label="Instagram do Servidor (/insta)",
+                description="Feed estilo Instagram com fotos, curtidas e comentários",
+                emoji="📸",
+                value="insta"
+            ),
         ]
         super().__init__(
             placeholder="Selecione uma categoria para explorar os comandos...",
@@ -499,6 +505,24 @@ class MenuPainel(discord.ui.Select):
             )
             embed_resposta.set_footer(text="Permissão necessária: Administrador")
 
+        elif opcao == "insta":
+            embed_resposta = discord.Embed(
+                title="📸  INSTAGRAM DO SERVIDOR",
+                description="Feed visual estilo Instagram dentro do Discord com curtidas, comentários e remoção.\n──────────────────────────────────────────────",
+                color=0xFF00D4
+            )
+            embed_resposta.add_field(
+                name="📷  Publicar & Configurar",
+                value=(
+                    "```fix\n/insta [foto] [link] [legenda] [arroba]\n```\n"
+                    "• **Publicar foto:** Envie em anexo ou cole um link de imagem/vídeo\n"
+                    "• **Interações ao vivo:** Botões de curtir (`🩷`), ver curtidas, comentar (`💬`) e apagar (`🗑️`)\n"
+                    "• `/insta_configurar` — Define o canal fixo e o título do feed (ex: `Instagram CDL`)"
+                ),
+                inline=False
+            )
+            embed_resposta.set_footer(text="/insta aberto a todos • /insta_configurar requer Gerenciar Servidor")
+
         if embed_resposta:
             if interaction.guild and interaction.guild.icon:
                 embed_resposta.set_thumbnail(url=interaction.guild.icon.url)
@@ -561,7 +585,8 @@ class Painel(commands.Cog):
                 "• 💎 **VIP:** `/vip`, `/painelvip`, `/setvip` e `/removervip`\n"
                 "• 🤖 **IA Gemini:** `/ia`, `/personagem`, `/limparconversa`\n"
                 "• 🎉 **Sorteios & J2C:** `/sorteio`, `/j2c_configurar`, `/call`\n"
-                "• 📊 **Utilidades:** `/enquete`, `/anuncio` e `/lembrete`"
+                "• 📊 **Utilidades:** `/enquete`, `/anuncio` e `/lembrete`\n"
+                "• 📸 **Instagram:** `/insta` e `/insta_configurar`"
             ),
             inline=False
         )

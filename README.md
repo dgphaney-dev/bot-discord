@@ -59,6 +59,9 @@ Bot completo para Discord em Python, desenvolvido com arquitetura modular de **C
 - **Utilidades & Engajamento (`/enquete`, `/anuncio`, `/lembrete`):**
   - Enquetes em tempo real com barras de porcentagem, criador de anúncios via Modal e lembretes agendados.
 
+- **Instagram do Servidor (`/insta`, `/insta_configurar`):**
+  - Feed estilo Instagram com card magenta (Components V2), botões interativos de curtidas ao vivo, lista de curtidas, comentários via Modal e exclusão pelo autor ou moderação.
+
 ---
 
 ## Estrutura do Projeto
@@ -74,6 +77,7 @@ Bot completo para Discord em Python, desenvolvido com arquitetura modular de **C
 │   ├── chat_ia.py         # Conversação inteligente com Google Gemini (/ia, /personagem)
 │   ├── custom_bot.py      # Customização de avatar, banner e nome do bot
 │   ├── info.py            # Informações detalhadas de perfil, badges e servidor
+│   ├── insta.py           # Feed estilo Instagram com curtidas, comentários e remoção
 │   ├── j2c.py             # Salas de voz temporárias Join to Create (/j2c_configurar, /call)
 │   ├── logs.py            # Auditoria e logs automáticos de eventos (/setlogs, /logs_config)
 │   ├── moderacao.py       # Punições (/ban, /kick, /mute via Timeout oficial)
