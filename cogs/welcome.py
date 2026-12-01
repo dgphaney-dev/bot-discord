@@ -1,9 +1,11 @@
 import json
 from pathlib import Path
+from typing import Optional
 import discord
+from discord import app_commands
 from discord.ext import commands
 from config import Cores, TEMPO_DELETE_ERRO, TEMPO_DELETE_SUCESSO
-from utils.helpers import tem_permissao_acao, tentar_deletar_mensagem
+from utils.helpers import enviar_resposta, tem_permissao_acao, tentar_deletar_mensagem
 
 ARQUIVO_WELCOME = Path(__file__).resolve().parent.parent / "data" / "welcome_config.json"
 
@@ -31,8 +33,15 @@ class Welcome(commands.Cog):
         self.bot = bot
         self.config_welcome = carregar_config_welcome()
 
-    @commands.command(name="setwelcome", aliases=["configwelcome", "canalboasvindas"])
-    async def setwelcome(self, ctx, canal: discord.TextChannel = None):
+    @commands.hybrid_command(
+        name="setwelcome",
+        aliases=["configwelcome", "canalboasvindas"],
+        description="Define o canal para mensagens de boas-vindas aos novos membros."
+    )
+    @commands.guild_only()
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.describe(canal="Canal de texto de boas-vindas (padrão: atual)")
+    async def setwelcome(self, ctx, canal: Optional[discord.TextChannel] = None):
         """Define o canal onde as mensagens de boas-vindas serão enviadas."""
         await tentar_deletar_mensagem(ctx)
 
@@ -42,7 +51,7 @@ class Welcome(commands.Cog):
                 description="Você precisa de cargo de Staff ou Boas-Vindas configurado para esta ação.",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
         canal_alvo = canal or ctx.channel
@@ -59,10 +68,17 @@ class Welcome(commands.Cog):
             description=f"O canal {canal_alvo.mention} agora receberá as boas-vindas de novos membros!",
             color=Cores.SUCESSO
         )
-        await ctx.send(embed=embed, delete_after=TEMPO_DELETE_SUCESSO)
+        await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_SUCESSO)
 
-    @commands.command(name="setautorole", aliases=["autorole", "cargoinicial"])
-    async def setautorole(self, ctx, cargo: discord.Role = None):
+    @commands.hybrid_command(
+        name="setautorole",
+        aliases=["autorole", "cargoinicial"],
+        description="Define ou desativa o cargo automático para novos membros."
+    )
+    @commands.guild_only()
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.describe(cargo="Cargo automático (deixe vazio para desativar)")
+    async def setautorole(self, ctx, cargo: Optional[discord.Role] = None):
         """Define o cargo inicial que novos membros recebem automaticamente ao entrar."""
         await tentar_deletar_mensagem(ctx)
 
@@ -72,7 +88,7 @@ class Welcome(commands.Cog):
                 description="Você precisa de cargo de Staff ou Boas-Vindas configurado para esta ação.",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
         guild_id_str = str(ctx.guild.id)
@@ -82,7 +98,16 @@ class Welcome(commands.Cog):
         if cargo is None:
             self.config_welcome[guild_id_str].pop("autorole_id", None)
             salvar_config_welcome(self.config_welcome)
-            await ctx.send("🗑️ Auto-Role desativado com sucesso.", delete_after=TEMPO_DELETE_SUCESSO)
+            await enviar_resposta(ctx, "🗑️ Auto-Role desativado com sucesso.", ephemeral=True, delete_after=TEMPO_DELETE_SUCESSO)
+            return
+
+        if cargo >= ctx.guild.me.top_role:
+            embed = discord.Embed(
+                title="❌ Hierarquia Insuficiente",
+                description="O cargo escolhido é igual ou superior ao meu cargo mais alto no servidor.",
+                color=Cores.ERRO
+            )
+            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
         self.config_welcome[guild_id_str]["autorole_id"] = cargo.id
@@ -93,24 +118,22 @@ class Welcome(commands.Cog):
             description=f"Novos membros receberão automaticamente o cargo {cargo.mention} ao entrar no servidor!",
             color=Cores.SUCESSO
         )
-        await ctx.send(embed=embed, delete_after=TEMPO_DELETE_SUCESSO)
+        await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_SUCESSO)
 
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member):
         guild = member.guild
         cfg = self.config_welcome.get(str(guild.id), {})
 
-        # 1. Atribui Auto-Role se configurado
         autorole_id = cfg.get("autorole_id")
-        if autorole_id:
+        if autorole_id and guild.me.guild_permissions.manage_roles:
             role = guild.get_role(autorole_id)
-            if role:
+            if role and role < guild.me.top_role:
                 try:
                     await member.add_roles(role, reason="Auto-Role de boas-vindas")
                 except Exception:
                     pass
 
-        # 2. Envia mensagem de boas-vindas se canal estiver configurado
         canal_id = cfg.get("canal_id")
         if canal_id:
             canal = guild.get_channel(canal_id)

@@ -1,10 +1,12 @@
 import datetime
 import json
 from pathlib import Path
+from typing import Optional
 import discord
+from discord import app_commands
 from discord.ext import commands
-from config import Cores, PREFIXO, TEMPO_DELETE_ERRO
-from utils.helpers import tentar_deletar_mensagem
+from config import Cores, TEMPO_DELETE_ERRO
+from utils.helpers import enviar_resposta, tentar_deletar_mensagem
 
 ARQUIVO_MAPA_BADGES = Path(__file__).resolve().parent.parent / "data" / "badges_map.json"
 
@@ -20,7 +22,6 @@ def carregar_mapa_badges() -> dict:
         return {}
 
 
-# Mapeamento de Flags da API do Discord para as chaves de emojis
 MAPA_FLAG_PARA_CHAVE = {
     "hypesquad_bravery": "badge_bravery",
     "hypesquad_brilliance": "badge_brilliance",
@@ -54,7 +55,6 @@ NOMES_BADGES = {
     "badge_quest": "Completou uma Missão do Discord",
 }
 
-# Tabela oficial de evolução dos distintivos de Server Booster do Discord
 MARCOS_BOOSTER = [
     (30, "1 Mês (Nível 1)", "badge_boost_1"),
     (60, "2 Meses (Nível 2)", "badge_boost_2"),
@@ -104,21 +104,17 @@ class Info(commands.Cog):
         texto = entrada.strip()
         limpo = texto.replace("<@", "").replace(">", "").replace("!", "")
 
-        # 1. Se for numérico (ID de usuário)
         if limpo.isdigit():
             user_id = int(limpo)
-            # Tenta pegar no cache do servidor
             membro = ctx.guild.get_member(user_id)
             if membro:
                 return membro, True
-            # Tenta buscar no servidor pela API
             try:
                 membro = await ctx.guild.fetch_member(user_id)
                 if membro:
                     return membro, True
             except Exception:
                 pass
-            # Busca como usuário global no Discord
             try:
                 usuario_global = await self.bot.fetch_user(user_id)
                 if usuario_global:
@@ -126,14 +122,12 @@ class Info(commands.Cog):
             except Exception:
                 pass
 
-        # 2. Tenta converter por menção ou nome no servidor
         try:
             membro = await commands.MemberConverter().convert(ctx, texto)
             return membro, True
         except Exception:
             pass
 
-        # 3. Tenta converter como User global
         try:
             usuario = await commands.UserConverter().convert(ctx, texto)
             membro = ctx.guild.get_member(usuario.id)
@@ -145,40 +139,41 @@ class Info(commands.Cog):
 
         return None, False
 
-    # ========================================================
-    # COMANDO: USERINFO / PERFIL
-    # ========================================================
-    @commands.command(name="userinfo", aliases=["perfil", "ui", "user", "memberinfo", "infousuario"])
-    async def userinfo(self, ctx, *, usuario: str = None):
-        """Exibe o perfil completo com badges oficiais, tempo de booster e evolução (por ID, menção ou nome)."""
+    @commands.hybrid_command(
+        name="userinfo",
+        aliases=["perfil", "ui", "user", "memberinfo", "infousuario"],
+        description="Exibe perfil completo com badges, booster e estatísticas (ID ou menção)."
+    )
+    @commands.guild_only()
+    @app_commands.describe(usuario="ID, menção ou nome do usuário (opcional)")
+    async def userinfo(self, ctx, *, usuario: Optional[str] = None):
+        """Exibe o perfil completo com badges oficiais, tempo de booster e evolução."""
         await tentar_deletar_mensagem(ctx)
+
+        if getattr(ctx, "interaction", None):
+            await ctx.defer()
 
         alvo, no_servidor = await self.resolver_usuario(ctx, usuario)
 
         if not alvo:
             embed_erro = discord.Embed(
                 title="❌ Usuário Não Encontrado",
-                description=f"Não foi possível encontrar nenhum usuário com a identificação: `{usuario}`.\n\n"
-                            "Verifique se o **ID**, **menção** ou **nome** foi digitado corretamente.",
+                description=f"Não foi possível encontrar nenhum usuário com a identificação: `{usuario}`.",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed_erro, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed_erro, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
-        # Atualiza o mapa de badges caso tenha sido gerado recentemente
         if not self.mapa_badges:
             self.mapa_badges = carregar_mapa_badges()
 
-        # Busca dados completos da API para obter banner, accent_color e flags atualizadas
         try:
             fetched_user = await self.bot.fetch_user(alvo.id)
         except Exception:
             fetched_user = alvo
 
-        # 1. Identificação de Booster & Nível do Distintivo
         agora = discord.utils.utcnow()
         emoji_booster_inline = None
-        booster_info_texto = ""
         nivel_atual_nome = "Iniciante (< 30 dias)"
         emoji_boost_atual = self.mapa_badges.get("badge_boost_1", "🚀")
 
@@ -207,10 +202,8 @@ class Info(commands.Cog):
 
             emoji_booster_inline = emoji_boost_atual
 
-            # Se já atingiu o nível máximo (2+ Anos)
             if total_dias >= MARCOS_BOOSTER[-1][0]:
-                proximo_txt = f"🏆 **Nível Máximo de Booster Atingido (2+ Anos)!**"
-                barra = "`[██████████]` **100%**"
+                proximo_txt = "🏆 **Nível Máximo de Booster Atingido (2+ Anos)!**"
             else:
                 dias_restantes = proximo_marco_dias - total_dias
                 data_up = premium_since + datetime.timedelta(days=proximo_marco_dias)
@@ -239,41 +232,31 @@ class Info(commands.Cog):
             else:
                 booster_info_texto = "❌ *Este usuário não faz parte deste servidor.*"
 
-        # 2. Detecção de Discord Nitro
-        possui_nitro = False
-        if fetched_user.display_avatar.is_animated():
-            possui_nitro = True
-        elif getattr(fetched_user, "banner", None):
-            possui_nitro = True
-        elif getattr(fetched_user, "avatar_decoration", None):
-            possui_nitro = True
-        elif premium_since:
-            possui_nitro = True
+        possui_nitro = bool(
+            fetched_user.display_avatar.is_animated()
+            or getattr(fetched_user, "banner", None)
+            or getattr(fetched_user, "avatar_decoration", None)
+            or premium_since
+        )
 
-        # 3. Coleta de Todas as Badges para o Perfil (Inline e Detalhadas)
         badges_inline = []
         badges_detalhadas = []
 
-        # Badge do Booster (se impulsiona)
         if emoji_booster_inline:
             badges_inline.append(emoji_booster_inline)
             badges_detalhadas.append(f"{emoji_booster_inline} **Server Booster ({nivel_atual_nome})**")
 
-        # Badge do Nitro
         if possui_nitro:
             emoji_nitro = self.mapa_badges.get("badge_nitro", "🔮")
             badges_inline.append(emoji_nitro)
             badges_detalhadas.append(f"{emoji_nitro} **Discord Nitro**")
 
-        # Badge de Nome de Usuário Legado
         if alvo.discriminator == "0" and alvo.created_at < datetime.datetime(2023, 6, 15, tzinfo=datetime.timezone.utc):
             emoji_legacy = self.mapa_badges.get("badge_legacy_username", "🏷️")
             badges_inline.append(emoji_legacy)
             badges_detalhadas.append(f"{emoji_legacy} **Nome de Usuário Original (Legado)**")
 
-        # Badges Públicas do Discord
-        flags = fetched_user.public_flags.all()
-        for flag in flags:
+        for flag in fetched_user.public_flags.all():
             chave = MAPA_FLAG_PARA_CHAVE.get(flag.name)
             if chave:
                 emoji_badge = self.mapa_badges.get(chave, "🎖️")
@@ -281,7 +264,6 @@ class Info(commands.Cog):
                 badges_inline.append(emoji_badge)
                 badges_detalhadas.append(f"{emoji_badge} **{nome_badge}**")
 
-        # Badges especiais de Servidor
         if no_servidor and alvo.id == ctx.guild.owner_id:
             badges_inline.append("👑")
             badges_detalhadas.append("👑 **Dono do Servidor**")
@@ -297,11 +279,9 @@ class Info(commands.Cog):
                     badges_inline.append("💎")
                     badges_detalhadas.append(f"💎 **VIP {nivel_vip.capitalize()}**")
 
-        # String inline com as badges juntas (exatamente como no perfil do Discord!)
-        badges_inline_str = " ".join(badges_inline) if badges_inline else ""
+        badges_inline_str = " ".join(badges_inline)
 
-        # 4. Status de Presença e Plataforma
-        if no_servidor and hasattr(alvo, "status"):
+        if no_servidor and self.bot.intents.presences and hasattr(alvo, "status"):
             mapa_status = {
                 discord.Status.online: "🟢 Online",
                 discord.Status.idle: "🟡 Ausente",
@@ -337,13 +317,17 @@ class Info(commands.Cog):
 
             atividades_final = "\n".join(atividades_txt) if atividades_txt else "*Nenhuma atividade em andamento*"
             top_role_txt = alvo.top_role.mention if hasattr(alvo, "top_role") else "Nenhum"
+        elif no_servidor:
+            status_txt = "🔒 *Presença desativada (Conformidade Discord)*"
+            disp_txt = "N/A"
+            atividades_final = "*Presence Intent desabilitada*"
+            top_role_txt = alvo.top_role.mention if hasattr(alvo, "top_role") else "Nenhum"
         else:
             status_txt = "⚪ Usuário Fora do Servidor"
             disp_txt = "N/A"
             atividades_final = "*Indisponível (Usuário não está neste servidor)*"
             top_role_txt = "*Nenhum*"
 
-        # 5. Datas e Posição de Entrada
         criado_em = int(alvo.created_at.timestamp())
 
         if no_servidor and getattr(alvo, "joined_at", None):
@@ -358,7 +342,6 @@ class Info(commands.Cog):
             entrada_txt = "*Não está no servidor*"
             posicao_entrada = "N/A"
 
-        # 6. Cargos
         if no_servidor and hasattr(alvo, "roles"):
             cargos = [c.mention for c in reversed(alvo.roles) if c != ctx.guild.default_role]
             total_cargos = len(cargos)
@@ -369,12 +352,10 @@ class Info(commands.Cog):
             total_cargos = 0
             cargos_exibicao = "*Usuário não faz parte deste servidor*"
 
-        # Cor do Embed
         cor_embed = getattr(alvo, "color", discord.Color.default())
         if cor_embed.value == 0:
             cor_embed = fetched_user.accent_color or Cores.INFO
 
-        # Montagem da Descrição Estilo Perfil Oficial
         apelido_txt = f"\n> 🏷️ **Apelido no Servidor:** `{alvo.nick}`" if getattr(alvo, "nick", None) else ""
         servidor_tag = "" if no_servidor else "\n> 🌐 **Status:** Membro Global *(não está no servidor)*"
 
@@ -385,63 +366,32 @@ class Info(commands.Cog):
             "⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯"
         )
 
-        embed = discord.Embed(
-            description=descricao_topo,
-            color=cor_embed
-        )
+        embed = discord.Embed(description=descricao_topo, color=cor_embed)
         embed.set_author(name=f"Perfil do Discord • {alvo.display_name}", icon_url=alvo.display_avatar.url)
         embed.set_thumbnail(url=alvo.display_avatar.url)
 
-        # Banner (se tiver)
         banner_url = fetched_user.banner.url if getattr(fetched_user, "banner", None) else None
         if banner_url:
             embed.set_image(url=banner_url)
 
-        # Campos
         embed.add_field(
             name=f"🎖️  Distintivos ({len(badges_detalhadas)})",
             value="\n".join(badges_detalhadas) if badges_detalhadas else "*Nenhum distintivo público detectado*",
             inline=False
         )
-
-        embed.add_field(
-            name="🚀  Evolução de Server Booster & Nitro",
-            value=booster_info_texto,
-            inline=False
-        )
-
+        embed.add_field(name="🚀  Evolução de Server Booster & Nitro", value=booster_info_texto, inline=False)
         embed.add_field(
             name="📡  Status & Presença",
-            value=(
-                f"• **Status:** {status_txt}\n"
-                f"• **Dispositivos:** {disp_txt}\n"
-                f"• **Cargo Principal:** {top_role_txt}"
-            ),
+            value=f"• **Status:** {status_txt}\n• **Dispositivos:** {disp_txt}\n• **Cargo Principal:** {top_role_txt}",
             inline=True
         )
-
         embed.add_field(
             name="📅  Datas & Servidor",
-            value=(
-                f"• **Conta Criada:** <t:{criado_em}:R>\n"
-                f"• **Entrada:** {entrada_txt}\n"
-                f"• **Ordem de Entrada:** {posicao_entrada}"
-            ),
+            value=f"• **Conta Criada:** <t:{criado_em}:R>\n• **Entrada:** {entrada_txt}\n• **Ordem de Entrada:** {posicao_entrada}",
             inline=True
         )
-
-        embed.add_field(
-            name="🎮  Atividades Atuais",
-            value=atividades_final,
-            inline=False
-        )
-
-        embed.add_field(
-            name=f"🏷️  Cargos no Servidor ({total_cargos})",
-            value=cargos_exibicao,
-            inline=False
-        )
-
+        embed.add_field(name="🎮  Atividades Atuais", value=atividades_final, inline=False)
+        embed.add_field(name=f"🏷️  Cargos no Servidor ({total_cargos})", value=cargos_exibicao, inline=False)
         embed.set_footer(
             text=f"{ctx.guild.name} • Solicitado por {ctx.author.display_name}",
             icon_url=ctx.author.display_avatar.url
@@ -449,12 +399,14 @@ class Info(commands.Cog):
         embed.timestamp = discord.utils.utcnow()
 
         view = ViewLinksPerfil(alvo.display_avatar.url, banner_url)
-        await ctx.send(embed=embed, view=view)
+        await enviar_resposta(ctx, embed=embed, view=view)
 
-    # ========================================================
-    # COMANDO: SERVERINFO
-    # ========================================================
-    @commands.command(name="serverinfo", aliases=["si", "server", "guildinfo", "infoservidor"])
+    @commands.hybrid_command(
+        name="serverinfo",
+        aliases=["si", "server", "guildinfo", "infoservidor"],
+        description="Exibe todas as informações e estatísticas do servidor atual."
+    )
+    @commands.guild_only()
     async def serverinfo(self, ctx):
         """Exibe todas as informações e estatísticas do servidor atual."""
         await tentar_deletar_mensagem(ctx)
@@ -462,27 +414,29 @@ class Info(commands.Cog):
         guild = ctx.guild
         criado_em = int(guild.created_at.timestamp())
 
-        # Contagem de membros
-        total_membros = guild.member_count
-        humanos = sum(1 for m in guild.members if not m.bot)
-        bots = sum(1 for m in guild.members if m.bot)
+        total_membros = guild.member_count or len(guild.members)
+        if guild.members:
+            humanos = sum(1 for m in guild.members if not m.bot)
+            bots = sum(1 for m in guild.members if m.bot)
+        else:
+            humanos = total_membros
+            bots = 0
 
-        # Canais
         texto = len(guild.text_channels)
         voz = len(guild.voice_channels)
         categorias = len(guild.categories)
         total_canais = len(guild.channels)
 
-        # Cargos e Emojis
-        total_cargos = len(guild.roles) - 1
+        total_cargos = max(0, len(guild.roles) - 1)
         total_emojis = len(guild.emojis)
         animados = sum(1 for e in guild.emojis if e.animated)
         estaticos = total_emojis - animados
 
-        # Boosts
         nivel_boost = guild.premium_tier
         qtd_boosts = guild.premium_subscription_count or 0
         total_boosters = len(guild.premium_subscribers)
+
+        dono_txt = f"{guild.owner.mention} (`@{guild.owner.name}`)" if guild.owner else f"<@{guild.owner_id}>"
 
         embed = discord.Embed(
             title=f"🏰  {guild.name.upper()}",
@@ -502,7 +456,7 @@ class Info(commands.Cog):
         embed.add_field(
             name="👑  Posse & Fundação",
             value=(
-                f"• **Dono:** {guild.owner.mention} (`@{guild.owner.name}`)\n"
+                f"• **Dono:** {dono_txt}\n"
                 f"• **ID do Dono:** `{guild.owner_id}`\n"
                 f"• **ID do Servidor:** `{guild.id}`\n"
                 f"• **Fundado em:** <t:{criado_em}:F>\n"
@@ -510,48 +464,26 @@ class Info(commands.Cog):
             ),
             inline=True
         )
-
         embed.add_field(
             name="👥  Membros & População",
-            value=(
-                f"• **Total:** `{total_membros}` membros\n"
-                f"• **👤 Usuários:** `{humanos}`\n"
-                f"• **🤖 Bots:** `{bots}`"
-            ),
+            value=f"• **Total:** `{total_membros}` membros\n• **👤 Usuários:** `{humanos}`\n• **🤖 Bots:** `{bots}`",
             inline=True
         )
-
         embed.add_field(
             name="🚀  Impulsos (Server Boost)",
-            value=(
-                f"• **Nível Atual:** Nível {nivel_boost}\n"
-                f"• **Total de Impulsos:** `{qtd_boosts}` boosts\n"
-                f"• **Membros Boosters:** `{total_boosters}` boosters"
-            ),
+            value=f"• **Nível Atual:** Nível {nivel_boost}\n• **Total de Impulsos:** `{qtd_boosts}` boosts\n• **Membros Boosters:** `{total_boosters}` boosters",
             inline=True
         )
-
         embed.add_field(
             name="📁  Canais do Servidor",
-            value=(
-                f"• **💬 Texto:** `{texto}`\n"
-                f"• **🔊 Voz:** `{voz}`\n"
-                f"• **📂 Categorias:** `{categorias}`\n"
-                f"• **Total Geral:** `{total_canais}` canais"
-            ),
+            value=f"• **💬 Texto:** `{texto}`\n• **🔊 Voz:** `{voz}`\n• **📂 Categorias:** `{categorias}`\n• **Total Geral:** `{total_canais}` canais",
             inline=True
         )
-
         embed.add_field(
             name="🎨  Customizações",
-            value=(
-                f"• **🏷️ Cargos:** `{total_cargos}`\n"
-                f"• **😀 Emojis:** `{total_emojis}` (`{estaticos}` normais | `{animados}` GIFs)\n"
-                f"• **🎭 Figurinhas:** `{len(guild.stickers)}`"
-            ),
+            value=f"• **🏷️ Cargos:** `{total_cargos}`\n• **😀 Emojis:** `{total_emojis}` (`{estaticos}` normais | `{animados}` GIFs)\n• **🎭 Figurinhas:** `{len(guild.stickers)}`",
             inline=True
         )
-
         embed.add_field(
             name="🛡️  Segurança & Níveis",
             value=(
@@ -561,26 +493,28 @@ class Info(commands.Cog):
             ),
             inline=True
         )
-
         embed.set_footer(
             text=f"{guild.name} • Solicitado por {ctx.author.display_name}",
             icon_url=ctx.author.display_avatar.url
         )
         embed.timestamp = discord.utils.utcnow()
 
-        await ctx.send(embed=embed)
+        await enviar_resposta(ctx, embed=embed)
 
-    # ========================================================
-    # COMANDO: AVATAR
-    # ========================================================
-    @commands.command(name="avatar", aliases=["pfp", "foto", "icone"])
-    async def avatar(self, ctx, *, usuario: str = None):
-        """Exibe o avatar do usuário em alta definição com link para download (por ID, menção ou nome)."""
+    @commands.hybrid_command(
+        name="avatar",
+        aliases=["pfp", "foto", "icone"],
+        description="Exibe a foto de perfil (avatar) de um usuário em alta definição."
+    )
+    @commands.guild_only()
+    @app_commands.describe(usuario="ID, menção ou nome do usuário (opcional)")
+    async def avatar(self, ctx, *, usuario: Optional[str] = None):
+        """Exibe o avatar do usuário em alta definição com link para download."""
         await tentar_deletar_mensagem(ctx)
 
         alvo, _ = await self.resolver_usuario(ctx, usuario)
         if not alvo:
-            await ctx.send(f"❌ Usuário `{usuario}` não encontrado.", delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, f"❌ Usuário `{usuario}` não encontrado.", ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
         url = alvo.display_avatar.with_size(1024).url
@@ -597,19 +531,25 @@ class Info(commands.Cog):
         embed.timestamp = discord.utils.utcnow()
 
         view = ViewLinksPerfil(url)
-        await ctx.send(embed=embed, view=view)
+        await enviar_resposta(ctx, embed=embed, view=view)
 
-    # ========================================================
-    # COMANDO: USERBANNER
-    # ========================================================
-    @commands.command(name="userbanner", aliases=["banneruser", "perfilbanner", "ubanner"])
-    async def userbanner(self, ctx, *, usuario: str = None):
-        """Exibe o banner do perfil do usuário em alta definição (por ID, menção ou nome)."""
+    @commands.hybrid_command(
+        name="userbanner",
+        aliases=["banneruser", "perfilbanner", "ubanner"],
+        description="Exibe o banner do perfil de um usuário em alta definição."
+    )
+    @commands.guild_only()
+    @app_commands.describe(usuario="ID, menção ou nome do usuário (opcional)")
+    async def userbanner(self, ctx, *, usuario: Optional[str] = None):
+        """Exibe o banner do perfil do usuário em alta definição."""
         await tentar_deletar_mensagem(ctx)
+
+        if getattr(ctx, "interaction", None):
+            await ctx.defer()
 
         alvo, _ = await self.resolver_usuario(ctx, usuario)
         if not alvo:
-            await ctx.send(f"❌ Usuário `{usuario}` não encontrado.", delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, f"❌ Usuário `{usuario}` não encontrado.", ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
         fetched = await self.bot.fetch_user(alvo.id)
@@ -622,7 +562,7 @@ class Info(commands.Cog):
             )
             embed_aviso.set_footer(text=f"{ctx.guild.name}")
             embed_aviso.timestamp = discord.utils.utcnow()
-            await ctx.send(embed=embed_aviso, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed_aviso, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
         url = fetched.banner.with_size(1024).url
@@ -639,7 +579,7 @@ class Info(commands.Cog):
         embed.timestamp = discord.utils.utcnow()
 
         view = ViewLinksPerfil(alvo.display_avatar.url, url)
-        await ctx.send(embed=embed, view=view)
+        await enviar_resposta(ctx, embed=embed, view=view)
 
 
 async def setup(bot):

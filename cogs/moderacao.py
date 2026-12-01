@@ -1,11 +1,14 @@
-import asyncio
+import datetime
 import json
 from pathlib import Path
+from typing import Literal, Optional
 import discord
+from discord import app_commands
 from discord.ext import commands
 from config import CARGO_MUTE_NOME, Cores, TEMPO_DELETE_ERRO, TEMPO_DELETE_SUCESSO
 from utils.helpers import (
     converter_tempo,
+    enviar_resposta,
     formatar_segundos,
     obter_avatar_url,
     tem_permissao_acao,
@@ -15,6 +18,9 @@ from utils.helpers import (
 
 # Caminho para o arquivo JSON de imagens personalizadas de cada moderador
 ARQUIVO_MOD_IMAGENS = Path(__file__).resolve().parent.parent / "data" / "mod_imagens.json"
+
+# Limite máximo oficial de Timeout (Castigo) na API do Discord: 28 dias
+LIMITE_TIMEOUT_SEGUNDOS = 28 * 86400
 
 
 def carregar_mod_imagens() -> dict:
@@ -41,7 +47,7 @@ class Moderacao(commands.Cog):
         self.imagens_mods = carregar_mod_imagens()
 
     # ========================================================
-    # MÉTODOS AUXILIARES PARA IMAGENS DE MODERAÇÃO
+    # MÉTODOS AUXILIARES PARA IMAGENS E LOGS
     # ========================================================
     def obter_imagem_mod(self, guild_id: int, user_id: int, tipo: str) -> str | None:
         """Obtém a imagem personalizada de um moderador para uma determinada ação."""
@@ -69,156 +75,110 @@ class Moderacao(commands.Cog):
 
         salvar_mod_imagens(self.imagens_mods)
 
+    async def _registrar_log(self, guild: discord.Guild, titulo: str, descricao: str, cor: discord.Color):
+        cog_logs = self.bot.get_cog("Logs")
+        if cog_logs:
+            embed_log = discord.Embed(title=titulo, description=descricao, color=cor)
+            embed_log.timestamp = discord.utils.utcnow()
+            await cog_logs.enviar_log(guild, embed_log)
+
+    def _validar_alvo_hierarquia(self, ctx, membro: discord.Member, acao_nome: str) -> str | None:
+        """Valida regras padrão de hierarquia e retorna mensagem de erro ou None."""
+        if membro == ctx.author:
+            return f"Você não pode {acao_nome} a si mesmo."
+        if membro == self.bot.user:
+            return f"Eu não posso me {acao_nome}."
+        if membro.guild_permissions.administrator:
+            return f"Você não pode {acao_nome} um administrador do servidor."
+        if ctx.author != ctx.guild.owner and membro.top_role >= ctx.author.top_role:
+            return f"Você não pode {acao_nome} um membro com cargo superior ou igual ao seu."
+        if membro.top_role >= ctx.guild.me.top_role:
+            return "Este membro tem cargo igual ou superior ao meu cargo mais alto."
+        return None
+
     # ========================================================
-    # COMANDO: MUTE
+    # COMANDO: MUTE (TIMEOUT OFICIAL DO DISCORD)
     # ========================================================
-    @commands.command(name="mute")
-    async def mute(self, ctx, membro: discord.Member, tempo_str: str, *, motivo: str = "Não especificado"):
-        """Silencia temporariamente um membro por um determinado período."""
+    @commands.hybrid_command(
+        name="mute",
+        aliases=["timeout", "castigo", "silenciar"],
+        description="Silencia um membro usando o Timeout oficial do Discord."
+    )
+    @commands.guild_only()
+    @app_commands.default_permissions(moderate_members=True)
+    @app_commands.describe(
+        membro="Membro que será silenciado",
+        duracao="Duração (ex: 30s, 15m, 2h, 7d - máximo 28d)",
+        motivo="Motivo do silenciamento"
+    )
+    async def mute(self, ctx, membro: discord.Member, duracao: str, *, motivo: str = "Não especificado"):
+        """Silencia temporariamente um membro via Timeout oficial da API do Discord."""
         await tentar_deletar_mensagem(ctx)
 
-        # 1. Verificação de permissões do autor
         if not tem_permissao_mute(ctx):
             embed = discord.Embed(
                 title="❌ Sem Permissão",
-                description=(
-                    "Você precisa ser Administrador, ter permissão de `Gerenciar Cargos` "
-                    "ou possuir o cargo autorizado para silenciar membros."
-                ),
+                description="Você precisa possuir o cargo autorizado de Staff ou Mute para silenciar membros.",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
-        # 2. Verificações de hierarquia e regras de negócio
-        if membro == ctx.author:
-            embed = discord.Embed(
-                title="❌ Ação Inválida",
-                description="Você não pode silenciar a si mesmo.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+        erro_hierarquia = self._validar_alvo_hierarquia(ctx, membro, "silenciar")
+        if erro_hierarquia:
+            embed = discord.Embed(title="❌ Ação Inválida", description=erro_hierarquia, color=Cores.ERRO)
+            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
-        if membro == self.bot.user:
-            embed = discord.Embed(
-                title="❌ Ação Inválida",
-                description="Eu não posso me silenciar.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
-            return
-
-        if membro.guild_permissions.administrator:
-            embed = discord.Embed(
-                title="❌ Ação Inválida",
-                description="Você não pode silenciar um administrador do servidor.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
-            return
-
-        # Hierarquia entre quem executa e o alvo
-        if ctx.author != ctx.guild.owner and membro.top_role >= ctx.author.top_role:
-            embed = discord.Embed(
-                title="❌ Hierarquia Insuficiente",
-                description="Você não pode silenciar um membro que possui cargo superior ou igual ao seu.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
-            return
-
-        # Hierarquia do bot
-        if membro.top_role >= ctx.guild.me.top_role:
-            embed = discord.Embed(
-                title="❌ Hierarquia do Bot",
-                description="O cargo desse membro é superior ou igual ao meu cargo mais alto.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
-            return
-
-        # 3. Conversão de tempo
-        segundos = converter_tempo(tempo_str)
+        segundos = converter_tempo(duracao)
         if segundos is None or segundos <= 0:
             embed = discord.Embed(
                 title="❌ Formato de Tempo Inválido",
                 description=(
-                    "Por favor, utilize formatos válidos como:\n"
-                    "• `30s` (segundos)\n"
-                    "• `15m` (minutos)\n"
-                    "• `2h` (horas)\n"
-                    "• `1d` (dias)"
+                    "Utilize formatos válidos como:\n"
+                    "• `30s` (segundos)\n• `15m` (minutos)\n• `2h` (horas)\n• `7d` (dias)"
                 ),
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
-        # 4. Localização ou criação automática do cargo de Mute
-        cargo_mutado = discord.utils.get(ctx.guild.roles, name=CARGO_MUTE_NOME)
-        if not cargo_mutado:
-            try:
-                embed_criando = discord.Embed(
-                    title="⚙️ Configurando Servidor",
-                    description=f"O cargo **'{CARGO_MUTE_NOME}'** não existe. Criando e configurando permissões...",
-                    color=Cores.AVISO
-                )
-                aviso_config = await ctx.send(embed=embed_criando)
-
-                cargo_mutado = await ctx.guild.create_role(
-                    name=CARGO_MUTE_NOME,
-                    reason="Criado automaticamente pelo sistema de mute."
-                )
-
-                # Ajusta permissões nos canais de texto e voz
-                for canal in ctx.guild.channels:
-                    try:
-                        if isinstance(canal, discord.TextChannel):
-                            await canal.set_permissions(
-                                cargo_mutado,
-                                send_messages=False,
-                                add_reactions=False
-                            )
-                        elif isinstance(canal, discord.VoiceChannel):
-                            await canal.set_permissions(
-                                cargo_mutado,
-                                speak=False
-                            )
-                    except discord.Forbidden:
-                        pass
-
-                await aviso_config.delete()
-            except Exception as e:
-                embed_erro = discord.Embed(
-                    title="❌ Falha na Configuração",
-                    description=f"Não foi possível criar o cargo '{CARGO_MUTE_NOME}':\n`{e}`",
-                    color=Cores.ERRO
-                )
-                await ctx.send(embed=embed_erro, delete_after=TEMPO_DELETE_ERRO)
-                return
-
-        # 5. Aplica o cargo ao membro
-        try:
-            await membro.add_roles(
-                cargo_mutado,
-                reason=f"Mutado por {ctx.author.name}. Motivo: {motivo}"
+        if segundos > LIMITE_TIMEOUT_SEGUNDOS:
+            embed = discord.Embed(
+                title="⚠️ Limite Oficial do Discord",
+                description="O Timeout oficial do Discord permite no máximo **28 dias (`28d`)**.",
+                color=Cores.AVISO
             )
+            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
+            return
+
+        try:
+            delta = datetime.timedelta(seconds=segundos)
+            await membro.timeout(delta, reason=f"Silenciado por {ctx.author.name}. Motivo: {motivo}")
         except discord.Forbidden:
             embed_perm = discord.Embed(
                 title="❌ Permissão Insuficiente",
-                description="Não tenho permissões suficientes para atribuir o cargo a este usuário.",
+                description="O bot precisa da permissão `Moderar Membros (Moderate Members)` e cargo superior ao alvo.",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed_perm, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed_perm, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
+            return
+        except Exception as e:
+            embed_erro = discord.Embed(
+                title="❌ Erro ao Silenciar",
+                description=f"Falha ao aplicar Timeout:\n`{e}`",
+                color=Cores.ERRO
+            )
+            await enviar_resposta(ctx, embed=embed_erro, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
-        # 6. Embed de confirmação
         tempo_formatado = formatar_segundos(segundos)
+        expira_ts = int((discord.utils.utcnow() + datetime.timedelta(seconds=segundos)).timestamp())
+
         embed_mute = discord.Embed(
-            title="🔇  MEMBRO SILENCIADO",
+            title="🔇  MEMBRO SILENCIADO (TIMEOUT)",
             description=(
-                f"> O membro {membro.mention} foi punido e teve suas permissões de fala temporariamente revogadas.\n\n"
+                f"> O membro {membro.mention} recebeu um castigo oficial e ficará silenciado até <t:{expira_ts}:R>.\n\n"
                 "⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯"
             ),
             color=Cores.MODERACAO
@@ -233,99 +193,82 @@ class Moderacao(commands.Cog):
         if avatar_membro:
             embed_mute.set_thumbnail(url=avatar_membro)
 
-        # Imagem personalizada configurada pelo moderador para MUTE
         imagem_mod = self.obter_imagem_mod(ctx.guild.id, ctx.author.id, "mute")
         if imagem_mod:
             embed_mute.set_image(url=imagem_mod)
 
-        embed_mute.set_footer(text=f"ID: {membro.id} • Moderação Ativa", icon_url=ctx.author.display_avatar.url)
+        embed_mute.set_footer(text=f"ID: {membro.id} • Discord Timeout API", icon_url=ctx.author.display_avatar.url)
         embed_mute.timestamp = discord.utils.utcnow()
-        await ctx.send(embed=embed_mute, delete_after=TEMPO_DELETE_SUCESSO)
+        await enviar_resposta(ctx, embed=embed_mute, delete_after=TEMPO_DELETE_SUCESSO)
 
-        # 7. Tarefa assíncrona para remover o cargo após o tempo limite
-        async def desmutar_apos_tempo():
-            await asyncio.sleep(segundos)
-            membro_atualizado = ctx.guild.get_member(membro.id)
-            if membro_atualizado and cargo_mutado in membro_atualizado.roles:
-                try:
-                    await membro_atualizado.remove_roles(
-                        cargo_mutado,
-                        reason="Tempo de silenciamento finalizado automaticamente."
-                    )
-                    embed_unmute = discord.Embed(
-                        title="🔊 Membro Desmutado",
-                        description=f"O tempo de silenciamento de {membro_atualizado.mention} expirou.",
-                        color=Cores.SUCESSO
-                    )
-                    # Imagem personalizada configurada pelo moderador para UNMUTE
-                    imagem_unmute_mod = self.obter_imagem_mod(ctx.guild.id, ctx.author.id, "unmute")
-                    if imagem_unmute_mod:
-                        embed_unmute.set_image(url=imagem_unmute_mod)
-
-                    await ctx.send(embed=embed_unmute, delete_after=TEMPO_DELETE_SUCESSO)
-                except Exception as erro:
-                    print(f"Erro ao desmutar automaticamente {membro.name}: {erro}")
-
-        asyncio.create_task(desmutar_apos_tempo())
+        await self._registrar_log(
+            ctx.guild,
+            "🔇 Membro Silenciado (Timeout)",
+            f"{membro.mention} foi silenciado por {ctx.author.mention} durante **{tempo_formatado}**.\n**Motivo:** {motivo}",
+            Cores.MODERACAO,
+        )
 
     @mute.error
     async def mute_error(self, ctx, error):
         await tentar_deletar_mensagem(ctx)
-
         if isinstance(error, commands.MissingRequiredArgument):
             embed = discord.Embed(
                 title="❌ Uso Incorreto",
-                description="Você precisa informar o membro e a duração!\n\n**Exemplo:** `!mute @Usuario 15m Spam no chat`",
+                description="Informe o membro e a duração!\n\n**Exemplo:** `/mute @Usuario 15m Spam`",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
         elif isinstance(error, commands.MemberNotFound):
             embed = discord.Embed(
                 title="❌ Membro Não Encontrado",
                 description="O membro informado não foi encontrado neste servidor.",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
-        elif isinstance(error, commands.BadArgument):
-            embed = discord.Embed(
-                title="❌ Argumento Inválido",
-                description="Verifique os argumentos informados e tente novamente.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
 
     # ========================================================
     # COMANDO: UNMUTE
     # ========================================================
-    @commands.command(name="unmute")
+    @commands.hybrid_command(
+        name="unmute",
+        aliases=["desmutar", "removercastigo"],
+        description="Remove o silenciamento (Timeout) de um membro."
+    )
+    @commands.guild_only()
+    @app_commands.default_permissions(moderate_members=True)
+    @app_commands.describe(membro="Membro que terá o silenciamento removido")
     async def unmute(self, ctx, membro: discord.Member):
-        """Remove o silenciamento de um membro manualmente."""
+        """Remove o Timeout oficial (e cargo legado se existir) de um membro."""
         await tentar_deletar_mensagem(ctx)
 
         if not tem_permissao_mute(ctx):
             embed = discord.Embed(
                 title="❌ Sem Permissão",
-                description="Você não possui permissão para desmutar membros.",
+                description="Você não possui permissão configurada para desmutar membros.",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
         cargo_mutado = discord.utils.get(ctx.guild.roles, name=CARGO_MUTE_NOME)
-        if not cargo_mutado or cargo_mutado not in membro.roles:
+        esta_em_timeout = membro.is_timed_out()
+        tem_cargo_legado = cargo_mutado is not None and cargo_mutado in membro.roles
+
+        if not esta_em_timeout and not tem_cargo_legado:
             embed = discord.Embed(
                 title="⚠️ Membro Não Silenciado",
-                description=f"{membro.mention} não possui o cargo **'{CARGO_MUTE_NOME}'**.",
+                description=f"{membro.mention} não está em Timeout nem possui cargo de silenciamento.",
                 color=Cores.AVISO
             )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
         try:
-            await membro.remove_roles(
-                cargo_mutado,
-                reason=f"Desmutado manualmente por {ctx.author.name}"
-            )
+            if esta_em_timeout:
+                await membro.timeout(None, reason=f"Desmutado manualmente por {ctx.author.name}")
+            if tem_cargo_legado:
+                await membro.remove_roles(cargo_mutado, reason=f"Desmutado manualmente por {ctx.author.name}")
+
             embed_unmute = discord.Embed(
                 title="🔊  MEMBRO DESMUTADO",
                 description=(
@@ -342,49 +285,49 @@ class Moderacao(commands.Cog):
             if avatar_membro:
                 embed_unmute.set_thumbnail(url=avatar_membro)
 
-            # Imagem personalizada configurada pelo moderador para UNMUTE
             imagem_mod = self.obter_imagem_mod(ctx.guild.id, ctx.author.id, "unmute")
             if imagem_mod:
                 embed_unmute.set_image(url=imagem_mod)
 
             embed_unmute.set_footer(text=f"ID: {membro.id}", icon_url=ctx.author.display_avatar.url)
             embed_unmute.timestamp = discord.utils.utcnow()
-            await ctx.send(embed=embed_unmute, delete_after=TEMPO_DELETE_SUCESSO)
+            await enviar_resposta(ctx, embed=embed_unmute, delete_after=TEMPO_DELETE_SUCESSO)
+
+            await self._registrar_log(
+                ctx.guild,
+                "🔊 Membro Desmutado",
+                f"O silenciamento de {membro.mention} foi removido por {ctx.author.mention}.",
+                Cores.SUCESSO,
+            )
         except discord.Forbidden:
             embed_perm = discord.Embed(
                 title="❌ Permissão Insuficiente",
-                description="Não possuo permissões na hierarquia para alterar cargos deste usuário.",
+                description="Não possuo permissões suficientes para remover o silenciamento deste usuário.",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed_perm, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed_perm, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
         except Exception as e:
             embed_erro = discord.Embed(
                 title="❌ Erro ao Desmutar",
                 description=f"Ocorreu uma falha ao tentar desmutar:\n`{e}`",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed_erro, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed_erro, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
 
-    @unmute.error
-    async def unmute_error(self, ctx, error):
-        await tentar_deletar_mensagem(ctx)
-
-        if isinstance(error, commands.MissingRequiredArgument):
-            embed = discord.Embed(
-                title="❌ Uso Incorreto",
-                description="Você precisa mencionar quem deseja desmutar!\n\n**Exemplo:** `!unmute @Usuario`",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
-        elif isinstance(error, commands.MemberNotFound):
-            embed = discord.Embed(
-                title="❌ Membro Não Encontrado",
-                description="O membro informado não foi encontrado neste servidor.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
-
-    @commands.command(name="ban")
+    # ========================================================
+    # COMANDO: BAN
+    # ========================================================
+    @commands.hybrid_command(
+        name="ban",
+        aliases=["banir"],
+        description="Bane permanentemente um membro do servidor."
+    )
+    @commands.guild_only()
+    @app_commands.default_permissions(ban_members=True)
+    @app_commands.describe(
+        membro="Membro que será banido",
+        motivo="Motivo do banimento"
+    )
     async def ban(self, ctx, membro: discord.Member, *, motivo: str = "Não especificado"):
         """Bane um membro do servidor."""
         await tentar_deletar_mensagem(ctx)
@@ -392,53 +335,24 @@ class Moderacao(commands.Cog):
         if not tem_permissao_acao(ctx, "ban"):
             embed = discord.Embed(
                 title="❌ Sem Permissão",
-                description="Você precisa da permissão de `Banir Membros` ou do cargo configurado para banir.",
+                description="Você precisa possuir o cargo autorizado de Staff ou Ban para banir membros.",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
-        if membro == ctx.author:
-            embed = discord.Embed(
-                title="❌ Ação Inválida",
-                description="Você não pode banir a si mesmo.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+        erro_hierarquia = self._validar_alvo_hierarquia(ctx, membro, "banir")
+        if erro_hierarquia:
+            embed = discord.Embed(title="❌ Ação Inválida", description=erro_hierarquia, color=Cores.ERRO)
+            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
-        if membro.guild_permissions.administrator:
-            embed = discord.Embed(
-                title="❌ Ação Inválida",
-                description="Você não pode banir um administrador do servidor.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
-            return
-
-        if ctx.author != ctx.guild.owner and membro.top_role >= ctx.author.top_role:
-            embed = discord.Embed(
-                title="❌ Hierarquia Insuficiente",
-                description="Você não pode banir um membro com cargo superior ou igual ao seu.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
-            return
-
-        if membro.top_role >= ctx.guild.me.top_role:
-            embed = discord.Embed(
-                title="❌ Hierarquia do Bot",
-                description="Este membro tem cargo igual ou superior ao cargo mais alto do bot.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
-            return
+        if getattr(ctx, "interaction", None):
+            await ctx.defer()
 
         try:
-            # Imagem personalizada configurada pelo moderador para BAN
             imagem_mod = self.obter_imagem_mod(ctx.guild.id, ctx.author.id, "ban")
 
-            # Tenta avisar o membro via mensagem privada (DM)
             try:
                 embed_dm = discord.Embed(
                     title=f"🔨 Você foi banido de {ctx.guild.name}",
@@ -473,13 +387,19 @@ class Moderacao(commands.Cog):
             avatar_membro = obter_avatar_url(membro)
             if avatar_membro:
                 embed_ban.set_thumbnail(url=avatar_membro)
-
             if imagem_mod:
                 embed_ban.set_image(url=imagem_mod)
 
             embed_ban.set_footer(text=f"ID: {membro.id} • Punição Permanente", icon_url=ctx.author.display_avatar.url)
             embed_ban.timestamp = discord.utils.utcnow()
-            await ctx.send(embed=embed_ban, delete_after=TEMPO_DELETE_SUCESSO)
+            await enviar_resposta(ctx, embed=embed_ban, delete_after=TEMPO_DELETE_SUCESSO)
+
+            await self._registrar_log(
+                ctx.guild,
+                "🔨 Membro Banido",
+                f"{membro.mention} (`{membro.id}`) foi banido por {ctx.author.mention}.\n**Motivo:** {motivo}",
+                Cores.ERRO,
+            )
 
         except discord.Forbidden:
             embed_forbidden = discord.Embed(
@@ -487,78 +407,74 @@ class Moderacao(commands.Cog):
                 description="Não possuo privilégios suficientes para aplicar o banimento neste usuário.",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed_forbidden, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed_forbidden, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
         except Exception as e:
             embed_erro = discord.Embed(
                 title="❌ Erro no Banimento",
                 description=f"Houve uma falha inesperada ao tentar banir:\n`{e}`",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed_erro, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed_erro, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
 
-    @ban.error
-    async def ban_error(self, ctx, error):
-        await tentar_deletar_mensagem(ctx)
-
-        if isinstance(error, commands.MissingPermissions):
-            embed = discord.Embed(
-                title="❌ Permissão Negada",
-                description="Você precisa da permissão de `Banir Membros` para utilizar este comando.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
-
-        elif isinstance(error, commands.MissingRequiredArgument):
-            embed = discord.Embed(
-                title="❌ Uso Incorreto",
-                description="Você precisa mencionar quem deseja banir!\n\n**Exemplo:** `!ban @Usuario Motivo do ban`",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
-
-        elif isinstance(error, commands.MemberNotFound):
-            embed = discord.Embed(
-                title="❌ Membro Não Encontrado",
-                description="O membro informado não foi encontrado no servidor.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
-
-    @commands.command(name="unban")
-    async def unban(self, ctx, id_usuario: int, *, motivo: str = "Não especificado"):
+    # ========================================================
+    # COMANDO: UNBAN
+    # ========================================================
+    @commands.hybrid_command(
+        name="unban",
+        aliases=["desbanir"],
+        description="Remove o banimento de um usuário usando o ID dele."
+    )
+    @commands.guild_only()
+    @app_commands.default_permissions(ban_members=True)
+    @app_commands.describe(
+        id_usuario="ID numérico do usuário banido",
+        motivo="Motivo do desbanimento"
+    )
+    async def unban(self, ctx, id_usuario: str, *, motivo: str = "Não especificado"):
         """Remove o banimento de um usuário pelo ID."""
         await tentar_deletar_mensagem(ctx)
 
         if not tem_permissao_acao(ctx, "ban"):
             embed = discord.Embed(
                 title="❌ Sem Permissão",
-                description="Você precisa da permissão de `Banir Membros` ou do cargo configurado para desbanir.",
+                description="Você precisa possuir o cargo autorizado de Staff ou Ban para desbanir.",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
-        try:
-            ban_entry = None
-            async for banimento in ctx.guild.bans():
-                if banimento.user.id == id_usuario:
-                    ban_entry = banimento
-                    break
+        id_limpo = id_usuario.strip().replace("<@", "").replace(">", "").replace("!", "")
+        if not id_limpo.isdigit():
+            embed = discord.Embed(
+                title="❌ ID Inválido",
+                description="Informe um ID numérico válido do Discord (ex: `123456789012345678`).",
+                color=Cores.ERRO
+            )
+            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
+            return
 
-            if not ban_entry:
+        uid = int(id_limpo)
+        if getattr(ctx, "interaction", None):
+            await ctx.defer()
+
+        try:
+            usuario = None
+            try:
+                ban_entry = await ctx.guild.fetch_ban(discord.Object(id=uid))
+                usuario = ban_entry.user
+            except discord.NotFound:
+                usuario = None
+
+            if not usuario:
                 embed = discord.Embed(
                     title="❌ Banimento Não Encontrado",
                     description="O ID informado não consta na lista de banidos deste servidor.",
                     color=Cores.ERRO
                 )
-                await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+                await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
                 return
 
-            usuario = ban_entry.user
-            await ctx.guild.unban(
-                usuario,
-                reason=f"Desbanido por {ctx.author.name}. Motivo: {motivo}"
-            )
+            await ctx.guild.unban(usuario, reason=f"Desbanido por {ctx.author.name}. Motivo: {motivo}")
 
             embed_unban = discord.Embed(
                 title="🕊️  MEMBRO DESBANIDO",
@@ -578,14 +494,20 @@ class Moderacao(commands.Cog):
             if avatar_usuario:
                 embed_unban.set_thumbnail(url=avatar_usuario)
 
-            # Imagem personalizada configurada pelo moderador para UNBAN
             imagem_mod = self.obter_imagem_mod(ctx.guild.id, ctx.author.id, "unban")
             if imagem_mod:
                 embed_unban.set_image(url=imagem_mod)
 
             embed_unban.set_footer(text=f"ID: {usuario.id}", icon_url=ctx.author.display_avatar.url)
             embed_unban.timestamp = discord.utils.utcnow()
-            await ctx.send(embed=embed_unban, delete_after=TEMPO_DELETE_SUCESSO)
+            await enviar_resposta(ctx, embed=embed_unban, delete_after=TEMPO_DELETE_SUCESSO)
+
+            await self._registrar_log(
+                ctx.guild,
+                "🕊️ Membro Desbanido",
+                f"{usuario.mention} (`{usuario.id}`) foi desbanido por {ctx.author.mention}.\n**Motivo:** {motivo}",
+                Cores.SUCESSO,
+            )
 
         except discord.Forbidden:
             embed_forbidden = discord.Embed(
@@ -593,47 +515,29 @@ class Moderacao(commands.Cog):
                 description="Não tenho permissão para gerenciar banimentos no servidor.",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed_forbidden, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed_forbidden, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
         except Exception as e:
             embed_erro = discord.Embed(
                 title="❌ Erro ao Desbanir",
                 description=f"Houve uma falha inesperada ao tentar desbanir:\n`{e}`",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed_erro, delete_after=TEMPO_DELETE_ERRO)
-
-    @unban.error
-    async def unban_error(self, ctx, error):
-        await tentar_deletar_mensagem(ctx)
-
-        if isinstance(error, commands.MissingPermissions):
-            embed = discord.Embed(
-                title="❌ Permissão Negada",
-                description="Você precisa da permissão de `Banir Membros` para utilizar este comando.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
-
-        elif isinstance(error, commands.MissingRequiredArgument):
-            embed = discord.Embed(
-                title="❌ Uso Incorreto",
-                description="Você precisa fornecer o ID numérico do usuário!\n\n**Exemplo:** `!unban 123456789012345678 Perdão`",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
-
-        elif isinstance(error, commands.BadArgument):
-            embed = discord.Embed(
-                title="❌ ID Inválido",
-                description="O ID do usuário precisa ser composto apenas por números.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed_erro, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
 
     # ========================================================
     # COMANDO: EXPULSAR / KICK
     # ========================================================
-    @commands.command(name="kick", aliases=["expulsar"])
+    @commands.hybrid_command(
+        name="kick",
+        aliases=["expulsar"],
+        description="Expulsa um membro do servidor respeitando a hierarquia."
+    )
+    @commands.guild_only()
+    @app_commands.default_permissions(kick_members=True)
+    @app_commands.describe(
+        membro="Membro que será expulso",
+        motivo="Motivo da expulsão"
+    )
     async def kick(self, ctx, membro: discord.Member, *, motivo: str = "Não especificado"):
         """Expulsa um membro do servidor respeitando a hierarquia."""
         await tentar_deletar_mensagem(ctx)
@@ -641,55 +545,24 @@ class Moderacao(commands.Cog):
         if not tem_permissao_acao(ctx, "kick"):
             embed = discord.Embed(
                 title="❌ Sem Permissão",
-                description="Você precisa da permissão de `Expulsar Membros` ou do cargo configurado para expulsar.",
+                description="Você precisa possuir o cargo autorizado de Staff ou Kick para expulsar.",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
-        if membro == ctx.author:
-            embed = discord.Embed(
-                title="❌ Ação Inválida",
-                description="Você não pode expulsar a si mesmo.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+        erro_hierarquia = self._validar_alvo_hierarquia(ctx, membro, "expulsar")
+        if erro_hierarquia:
+            embed = discord.Embed(title="❌ Ação Inválida", description=erro_hierarquia, color=Cores.ERRO)
+            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
-        if membro.guild_permissions.administrator:
-            embed = discord.Embed(
-                title="❌ Ação Inválida",
-                description="Você não pode expulsar um administrador do servidor.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
-            return
-
-        # Verificação rigorosa de hierarquia do autor
-        if ctx.author != ctx.guild.owner and membro.top_role >= ctx.author.top_role:
-            embed = discord.Embed(
-                title="❌ Hierarquia Insuficiente",
-                description="Você não pode expulsar um membro com cargo superior ou igual ao seu.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
-            return
-
-        # Verificação de hierarquia do bot
-        if membro.top_role >= ctx.guild.me.top_role:
-            embed = discord.Embed(
-                title="❌ Hierarquia do Bot",
-                description="Este membro tem cargo igual ou superior ao cargo mais alto do bot.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
-            return
+        if getattr(ctx, "interaction", None):
+            await ctx.defer()
 
         try:
-            # Imagem personalizada configurada pelo moderador para KICK
             imagem_mod = self.obter_imagem_mod(ctx.guild.id, ctx.author.id, "kick")
 
-            # Tenta avisar o membro via mensagem privada (DM)
             try:
                 embed_dm = discord.Embed(
                     title=f"👢 Você foi expulso de {ctx.guild.name}",
@@ -721,13 +594,19 @@ class Moderacao(commands.Cog):
             avatar_membro = obter_avatar_url(membro)
             if avatar_membro:
                 embed_kick.set_thumbnail(url=avatar_membro)
-
             if imagem_mod:
                 embed_kick.set_image(url=imagem_mod)
 
             embed_kick.set_footer(text=f"ID: {membro.id}", icon_url=ctx.author.display_avatar.url)
             embed_kick.timestamp = discord.utils.utcnow()
-            await ctx.send(embed=embed_kick, delete_after=TEMPO_DELETE_SUCESSO)
+            await enviar_resposta(ctx, embed=embed_kick, delete_after=TEMPO_DELETE_SUCESSO)
+
+            await self._registrar_log(
+                ctx.guild,
+                "👢 Membro Expulso",
+                f"{membro.mention} (`{membro.id}`) foi expulso por {ctx.author.mention}.\n**Motivo:** {motivo}",
+                Cores.AVISO,
+            )
 
         except discord.Forbidden:
             embed_forbidden = discord.Embed(
@@ -735,91 +614,58 @@ class Moderacao(commands.Cog):
                 description="Não possuo privilégios suficientes na hierarquia de cargos para expulsar este usuário.",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed_forbidden, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed_forbidden, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
         except Exception as e:
             embed_erro = discord.Embed(
                 title="❌ Erro na Expulsão",
                 description=f"Houve uma falha inesperada ao tentar expulsar:\n`{e}`",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed_erro, delete_after=TEMPO_DELETE_ERRO)
-
-    @kick.error
-    async def kick_error(self, ctx, error):
-        await tentar_deletar_mensagem(ctx)
-
-        if isinstance(error, commands.MissingPermissions):
-            embed = discord.Embed(
-                title="❌ Permissão Negada",
-                description="Você precisa da permissão de `Expulsar Membros` para utilizar este comando.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
-
-        elif isinstance(error, commands.MissingRequiredArgument):
-            embed = discord.Embed(
-                title="❌ Uso Incorreto",
-                description="Você precisa mencionar quem deseja expulsar!\n\n**Exemplo:** `!kick @Usuario Motivo da expulsão`",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
-
-        elif isinstance(error, commands.MemberNotFound):
-            embed = discord.Embed(
-                title="❌ Membro Não Encontrado",
-                description="O membro informado não foi encontrado no servidor.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed_erro, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
 
     # ========================================================
-    # COMANDO: CONFIGURAR IMAGEM PERSONALIZADA (!setimg)
+    # COMANDO: CONFIGURAR IMAGEM PERSONALIZADA (/setimg)
     # ========================================================
-    @commands.command(name="setimg", aliases=["setimagem", "modimg", "setgif"])
-    async def setimg(self, ctx, tipo: str = None, link: str = None):
-        """
-        Permite a cada moderador configurar sua própria imagem/GIF para ban, unban, mute ou unmute.
-        Exemplo: !setimg ban https://link.com/hammer.gif (ou com anexo)
-        """
+    @commands.hybrid_command(
+        name="setimg",
+        aliases=["setimagem", "modimg", "setgif"],
+        description="Configura imagem/GIF pessoal para punições (ban, kick, mute, etc.)."
+    )
+    @commands.guild_only()
+    @app_commands.default_permissions(moderate_members=True)
+    @app_commands.describe(
+        tipo="Ação que receberá a imagem",
+        link="URL direta da imagem/GIF ou 'remover'",
+        anexo="Arquivo de imagem/GIF anexado diretamente"
+    )
+    async def setimg(
+        self,
+        ctx,
+        tipo: Optional[Literal["ban", "kick", "unban", "mute", "unmute"]] = None,
+        link: Optional[str] = None,
+        anexo: Optional[discord.Attachment] = None,
+    ):
+        """Configura imagem/GIF pessoal para ban, kick, unban, mute ou unmute."""
         await tentar_deletar_mensagem(ctx)
 
-        tipos_validos = {
-            "ban": "ban",
-            "banir": "ban",
-            "kick": "kick",
-            "expulsar": "kick",
-            "unban": "unban",
-            "desbanir": "unban",
-            "mute": "mute",
-            "silenciar": "mute",
-            "unmute": "unmute",
-            "desmutar": "unmute",
-        }
-
-        if not tipo or tipo.lower() not in tipos_validos:
+        if not tipo:
             embed_ajuda = discord.Embed(
                 title="🖼️ Configurar Imagem Pessoal de Punição",
                 description=(
                     "Cada moderador pode definir suas próprias imagens ou GIFs para suas ações!\n\n"
-                    "**Tipos disponíveis:**\n"
-                    "• `ban` - Imagem que aparece quando você banir alguém.\n"
-                    "• `kick` - Imagem que aparece quando você expulsar alguém.\n"
-                    "• `unban` - Imagem que aparece quando você desbanir alguém.\n"
-                    "• `mute` - Imagem que aparece quando você silenciar alguém.\n"
-                    "• `unmute` - Imagem que aparece quando você desmutar alguém.\n\n"
+                    "**Tipos:** `ban`, `kick`, `unban`, `mute`, `unmute`\n\n"
                     "**Como usar:**\n"
-                    "• Envie com anexo: `!setimg ban` *(anexando a imagem/GIF)*\n"
-                    "• Envie com link: `!setimg ban https://link.com/gif.gif`\n"
-                    "• Para remover: `!setimg ban remover`"
+                    "• `/setimg tipo:ban anexo:<arquivo>`\n"
+                    "• `/setimg tipo:ban link:https://link.com/gif.gif`\n"
+                    "• `/setimg tipo:ban link:remover`"
                 ),
                 color=Cores.INFO
             )
-            await ctx.send(embed=embed_ajuda, delete_after=25)
+            await enviar_resposta(ctx, embed=embed_ajuda, ephemeral=True, delete_after=25)
             return
 
-        tipo_acao = tipos_validos[tipo.lower()]
+        tipo_acao = tipo.lower()
 
-        # Validação de permissões para cada tipo de ação
         if tipo_acao in ["ban", "unban"]:
             if not ctx.author.guild_permissions.ban_members and not ctx.author.guild_permissions.administrator and not tem_permissao_acao(ctx, "ban"):
                 embed_perm = discord.Embed(
@@ -827,7 +673,7 @@ class Moderacao(commands.Cog):
                     description=f"Você precisa ter permissão de `Banir Membros` para configurar a imagem de `{tipo_acao}`.",
                     color=Cores.ERRO
                 )
-                await ctx.send(embed=embed_perm, delete_after=TEMPO_DELETE_ERRO)
+                await enviar_resposta(ctx, embed=embed_perm, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
                 return
 
         if tipo_acao == "kick":
@@ -837,20 +683,19 @@ class Moderacao(commands.Cog):
                     description="Você precisa ter permissão de `Expulsar Membros` para configurar a imagem de `kick`.",
                     color=Cores.ERRO
                 )
-                await ctx.send(embed=embed_perm, delete_after=TEMPO_DELETE_ERRO)
+                await enviar_resposta(ctx, embed=embed_perm, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
                 return
 
         if tipo_acao in ["mute", "unmute"]:
-            if not tem_permissao_mute(ctx):
+            if not tem_permissao_mute(ctx) and not ctx.author.guild_permissions.moderate_members:
                 embed_perm = discord.Embed(
                     title="❌ Sem Permissão",
                     description=f"Você precisa ter permissão para silenciar membros para configurar a imagem de `{tipo_acao}`.",
                     color=Cores.ERRO
                 )
-                await ctx.send(embed=embed_perm, delete_after=TEMPO_DELETE_ERRO)
+                await enviar_resposta(ctx, embed=embed_perm, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
                 return
 
-        # Opção de remoção/reset
         if link and link.lower() in ["remover", "reset", "deletar", "limpar", "padrao"]:
             self.definir_imagem_mod(ctx.guild.id, ctx.author.id, tipo_acao, None)
             embed_removido = discord.Embed(
@@ -858,12 +703,13 @@ class Moderacao(commands.Cog):
                 description=f"Sua imagem personalizada para **{tipo_acao.upper()}** foi removida. Voltando ao padrão.",
                 color=Cores.SUCESSO
             )
-            await ctx.send(embed=embed_removido, delete_after=TEMPO_DELETE_SUCESSO)
+            await enviar_resposta(ctx, embed=embed_removido, ephemeral=True, delete_after=TEMPO_DELETE_SUCESSO)
             return
 
-        # Captura a URL do anexo ou do link
         url_imagem = None
-        if ctx.message.attachments:
+        if anexo is not None:
+            url_imagem = anexo.url
+        elif getattr(ctx, "message", None) and ctx.message.attachments:
             url_imagem = ctx.message.attachments[0].url
         elif link:
             url_limpa = link.strip("<> ")
@@ -875,49 +721,43 @@ class Moderacao(commands.Cog):
                     description="O link fornecido precisa começar com `http://` ou `https://`.",
                     color=Cores.ERRO
                 )
-                await ctx.send(embed=embed_erro, delete_after=TEMPO_DELETE_ERRO)
+                await enviar_resposta(ctx, embed=embed_erro, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
                 return
         else:
             embed_erro = discord.Embed(
                 title="❌ Imagem Não Informada",
-                description="Você precisa anexar uma imagem/GIF ou colar o link direto junto ao comando!",
+                description="Você precisa anexar uma imagem/GIF ou colar o link direto!",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed_erro, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed_erro, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
-        # Salva a imagem para o moderador específico
         self.definir_imagem_mod(ctx.guild.id, ctx.author.id, tipo_acao, url_imagem)
 
         embed_sucesso = discord.Embed(
             title="🖼️ Imagem Pessoal Configurada!",
             description=(
                 f"Sua imagem personalizada para a ação **{tipo_acao.upper()}** foi salva com sucesso!\n"
-                f"Sempre que **você** executar o comando `!{tipo_acao}`, esta imagem aparecerá no embed."
+                f"Sempre que **você** executar `/{tipo_acao}`, esta imagem aparecerá no embed."
             ),
             color=Cores.SUCESSO
         )
         embed_sucesso.set_image(url=url_imagem)
-        embed_sucesso.set_footer(text=f"Moderador: {ctx.author.name} | Para remover: !setimg {tipo_acao} remover")
-        await ctx.send(embed=embed_sucesso, delete_after=TEMPO_DELETE_SUCESSO)
-
-    @setimg.error
-    async def setimg_error(self, ctx, error):
-        await tentar_deletar_mensagem(ctx)
-        if isinstance(error, commands.MissingPermissions):
-            embed = discord.Embed(
-                title="❌ Permissão Negada",
-                description="Você não possui permissões suficientes para configurar imagens de moderação.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+        embed_sucesso.set_footer(text=f"Moderador: {ctx.author.name} | Para remover: /setimg {tipo_acao} remover")
+        await enviar_resposta(ctx, embed=embed_sucesso, ephemeral=True, delete_after=TEMPO_DELETE_SUCESSO)
 
     # ========================================================
-    # COMANDO: VER MINHAS IMAGENS CONFIGURADAS (!minhasimagens)
+    # COMANDO: VER MINHAS IMAGENS CONFIGURADAS (/minhasimagens)
     # ========================================================
-    @commands.command(name="minhasimagens", aliases=["minhasimgs", "modimgs"])
+    @commands.hybrid_command(
+        name="minhasimagens",
+        aliases=["minhasimgs", "modimgs"],
+        description="Exibe suas imagens/GIFs configuradas para punições."
+    )
+    @commands.guild_only()
+    @app_commands.default_permissions(moderate_members=True)
     async def minhasimagens(self, ctx):
-        """Exibe as imagens personalizadas configuradas pelo moderador que chamou o comando."""
+        """Exibe as imagens personalizadas configuradas pelo moderador."""
         await tentar_deletar_mensagem(ctx)
 
         imagens = (
@@ -936,8 +776,8 @@ class Moderacao(commands.Cog):
             valor = f"[Ver Imagem/GIF]({url})" if url else "*Nenhuma (Padrão)*"
             embed.add_field(name=f"{emoji} {acao.upper()}", value=valor, inline=True)
 
-        embed.set_footer(text="Use !setimg <tipo> <link ou anexo> para personalizar qualquer uma delas.")
-        await ctx.send(embed=embed, delete_after=30)
+        embed.set_footer(text="Use /setimg para personalizar qualquer uma delas.")
+        await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=30)
 
 
 async def setup(bot):

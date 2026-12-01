@@ -1,7 +1,9 @@
+from typing import Optional
 import discord
+from discord import app_commands
 from discord.ext import commands
 from config import Cores, TEMPO_DELETE_ERRO, TEMPO_DELETE_SUCESSO
-from utils.helpers import tem_permissao_acao, tentar_deletar_mensagem
+from utils.helpers import enviar_resposta, tem_permissao_acao, tentar_deletar_mensagem
 
 
 class Canais(commands.Cog):
@@ -10,8 +12,18 @@ class Canais(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    @commands.command(name="lock", aliases=["trancar", "fecharcanal"])
-    async def lock(self, ctx, canal: discord.TextChannel = None, *, motivo: str = "Não especificado"):
+    @commands.hybrid_command(
+        name="lock",
+        aliases=["trancar", "fecharcanal"],
+        description="Tranca o canal de texto para membros comuns."
+    )
+    @commands.guild_only()
+    @app_commands.default_permissions(manage_channels=True)
+    @app_commands.describe(
+        canal="Canal de texto que será trancado (padrão: atual)",
+        motivo="Motivo do trancamento"
+    )
+    async def lock(self, ctx, canal: Optional[discord.TextChannel] = None, *, motivo: str = "Não especificado"):
         """Tranca o canal de texto para membros comuns não enviarem mensagens."""
         await tentar_deletar_mensagem(ctx)
 
@@ -21,7 +33,7 @@ class Canais(commands.Cog):
                 description="Você precisa possuir cargo de Staff ou Gestão de Canais para trancar canais.",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
         canal_alvo = canal or ctx.channel
@@ -44,9 +56,13 @@ class Canais(commands.Cog):
             embed.add_field(name="📋  Motivo", value=f"```fix\n{motivo}\n```", inline=False)
             embed.set_footer(text="Apenas a equipe de Staff pode digitar aqui no momento.", icon_url=ctx.author.display_avatar.url)
             embed.timestamp = discord.utils.utcnow()
-            await canal_alvo.send(embed=embed)
 
-            # Notifica log
+            if canal_alvo.id == ctx.channel.id:
+                await enviar_resposta(ctx, embed=embed)
+            else:
+                await canal_alvo.send(embed=embed)
+                await enviar_resposta(ctx, f"🔒 Canal {canal_alvo.mention} trancado com sucesso.", ephemeral=True, delete_after=TEMPO_DELETE_SUCESSO)
+
             cog_logs = self.bot.get_cog("Logs")
             if cog_logs:
                 embed_log = discord.Embed(
@@ -63,10 +79,17 @@ class Canais(commands.Cog):
                 description="O bot não tem permissão para gerenciar permissões deste canal.",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed_erro, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed_erro, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
 
-    @commands.command(name="unlock", aliases=["destrancar", "abrircanal"])
-    async def unlock(self, ctx, canal: discord.TextChannel = None):
+    @commands.hybrid_command(
+        name="unlock",
+        aliases=["destrancar", "abrircanal"],
+        description="Destranca o canal de texto liberando o envio de mensagens."
+    )
+    @commands.guild_only()
+    @app_commands.default_permissions(manage_channels=True)
+    @app_commands.describe(canal="Canal de texto que será destrancado (padrão: atual)")
+    async def unlock(self, ctx, canal: Optional[discord.TextChannel] = None):
         """Destranca o canal de texto permitindo o envio de mensagens novamente."""
         await tentar_deletar_mensagem(ctx)
 
@@ -76,7 +99,7 @@ class Canais(commands.Cog):
                 description="Você precisa possuir cargo de Staff ou Gestão de Canais para destrancar canais.",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
         canal_alvo = canal or ctx.channel
@@ -98,9 +121,13 @@ class Canais(commands.Cog):
             embed.set_author(name=f"Controle de Canais • {ctx.guild.name}", icon_url=ctx.guild.icon.url if ctx.guild.icon else None)
             embed.set_footer(text=f"Liberado por {ctx.author.display_name}", icon_url=ctx.author.display_avatar.url)
             embed.timestamp = discord.utils.utcnow()
-            await canal_alvo.send(embed=embed)
 
-            # Notifica log
+            if canal_alvo.id == ctx.channel.id:
+                await enviar_resposta(ctx, embed=embed)
+            else:
+                await canal_alvo.send(embed=embed)
+                await enviar_resposta(ctx, f"🔓 Canal {canal_alvo.mention} destrancado com sucesso.", ephemeral=True, delete_after=TEMPO_DELETE_SUCESSO)
+
             cog_logs = self.bot.get_cog("Logs")
             if cog_logs:
                 embed_log = discord.Embed(
@@ -117,10 +144,20 @@ class Canais(commands.Cog):
                 description="O bot não tem permissão para gerenciar permissões deste canal.",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed_erro, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed_erro, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
 
-    @commands.command(name="slowmode", aliases=["modolento", "slow"])
-    async def slowmode(self, ctx, segundos: int, canal: discord.TextChannel = None):
+    @commands.hybrid_command(
+        name="slowmode",
+        aliases=["modolento", "slow"],
+        description="Define o modo lento do canal em segundos (0 para desligar)."
+    )
+    @commands.guild_only()
+    @app_commands.default_permissions(manage_channels=True)
+    @app_commands.describe(
+        segundos="Tempo de espera entre mensagens (0 a 21600 segundos)",
+        canal="Canal de texto alvo (padrão: atual)"
+    )
+    async def slowmode(self, ctx, segundos: app_commands.Range[int, 0, 21600], canal: Optional[discord.TextChannel] = None):
         """Define o modo lento do canal em segundos (0 para desligar)."""
         await tentar_deletar_mensagem(ctx)
 
@@ -130,7 +167,7 @@ class Canais(commands.Cog):
                 description="Você precisa possuir cargo de Staff ou Gestão de Canais para alterar o modo lento.",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
         canal_alvo = canal or ctx.channel
@@ -150,14 +187,14 @@ class Canais(commands.Cog):
             embed.set_author(name=f"Controle de Canais • {ctx.guild.name}", icon_url=ctx.guild.icon.url if ctx.guild.icon else None)
             embed.set_footer(text=f"Definido por {ctx.author.display_name}", icon_url=ctx.author.display_avatar.url)
             embed.timestamp = discord.utils.utcnow()
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_SUCESSO)
+            await enviar_resposta(ctx, embed=embed, delete_after=TEMPO_DELETE_SUCESSO)
         except Exception as e:
             embed_erro = discord.Embed(
                 title="❌ Erro",
                 description=f"Não foi possível alterar o modo lento:\n`{e}`",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed_erro, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed_erro, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
 
 
 async def setup(bot):

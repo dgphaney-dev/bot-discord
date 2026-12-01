@@ -1,9 +1,11 @@
 import json
 from pathlib import Path
+from typing import Optional
 import discord
+from discord import app_commands
 from discord.ext import commands
 from config import Cores, TEMPO_DELETE_ERRO, TEMPO_DELETE_SUCESSO
-from utils.helpers import tem_permissao_acao, tentar_deletar_mensagem
+from utils.helpers import enviar_resposta, tem_permissao_acao, tentar_deletar_mensagem
 
 ARQUIVO_CANAL_LOGS = Path(__file__).resolve().parent.parent / "data" / "logs_config.json"
 
@@ -31,8 +33,15 @@ class Logs(commands.Cog):
         self.bot = bot
         self.config_logs = carregar_config_logs()
 
-    @commands.command(name="setlogs", aliases=["canallogs", "configlogs", "setlog"])
-    async def setlogs(self, ctx, canal: discord.TextChannel = None):
+    @commands.hybrid_command(
+        name="setlogs",
+        aliases=["canallogs", "configlogs", "setlog"],
+        description="Define o canal oficial para auditoria e logs da moderação."
+    )
+    @commands.guild_only()
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.describe(canal="Canal de texto onde os logs serão enviados (padrão: atual)")
+    async def setlogs(self, ctx, canal: Optional[discord.TextChannel] = None):
         """Define o canal onde todos os logs de ações de moderação e eventos serão enviados."""
         await tentar_deletar_mensagem(ctx)
 
@@ -42,7 +51,7 @@ class Logs(commands.Cog):
                 description="Você precisa possuir cargo de Staff ou Logs configurado para definir o canal de auditoria.",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
         canal_alvo = canal or ctx.channel
@@ -60,7 +69,7 @@ class Logs(commands.Cog):
             color=Cores.SUCESSO
         )
         embed.set_footer(text=f"Configurado por {ctx.author.name}")
-        await ctx.send(embed=embed, delete_after=TEMPO_DELETE_SUCESSO)
+        await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_SUCESSO)
 
     async def enviar_log(self, guild: discord.Guild, embed: discord.Embed):
         """Envia um log para o canal configurado da guilda se houver."""

@@ -1,9 +1,17 @@
+import asyncio
 import json
 from pathlib import Path
+import re
 import discord
+from discord import app_commands
 from discord.ext import commands
-from config import Cores, TEMPO_DELETE_ERRO, TEMPO_DELETE_SUCESSO
-from utils.helpers import tem_permissao_acao, tentar_deletar_mensagem
+from config import Cores, TEMPO_DELETE_ERRO
+from utils.helpers import (
+    enviar_resposta,
+    obter_cargo_permissao,
+    tem_permissao_acao,
+    tentar_deletar_mensagem,
+)
 
 ARQUIVO_TICKETS = Path(__file__).resolve().parent.parent / "data" / "tickets_config.json"
 
@@ -32,17 +40,28 @@ class ViewBotaoTicket(discord.ui.View):
     async def abrir_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
         guild = interaction.guild
         user = interaction.user
+        if not guild:
+            return
 
-        # Verifica se o membro já tem ticket aberto
-        canal_nome = f"ticket-{user.name.lower()[:15]}"
-        existente = discord.utils.get(guild.text_channels, name=canal_nome)
+        nome_limpo = re.sub(r"[^a-z0-9-]", "", user.name.lower())[:15] or str(user.id)[:8]
+        canal_nome = f"ticket-{nome_limpo}"
+
+        existente = next(
+            (
+                ch for ch in guild.text_channels
+                if (ch.topic and f"ID: {user.id})" in ch.topic) or ch.name == canal_nome
+            ),
+            None,
+        )
         if existente:
-            await interaction.response.send_message(f"⚠️ Você já possui um atendimento aberto em {existente.mention}!", ephemeral=True)
+            await interaction.response.send_message(
+                f"⚠️ Você já possui um atendimento aberto em {existente.mention}!",
+                ephemeral=True,
+            )
             return
 
         await interaction.response.defer(ephemeral=True)
 
-        # Categoria de tickets
         categoria = discord.utils.get(guild.categories, name="🎟️・ATENDIMENTO")
         if not categoria:
             try:
@@ -53,11 +72,9 @@ class ViewBotaoTicket(discord.ui.View):
         overwrites = {
             guild.default_role: discord.PermissionOverwrite(view_channel=False),
             user: discord.PermissionOverwrite(view_channel=True, send_messages=True, attach_files=True, embed_links=True),
-            guild.me: discord.PermissionOverwrite(view_channel=True, send_messages=True, manage_channels=True)
+            guild.me: discord.PermissionOverwrite(view_channel=True, send_messages=True, manage_channels=True),
         }
 
-        # Permissão para cargos de staff e tickets
-        from utils.helpers import obter_cargo_permissao
         c_id = obter_cargo_permissao(guild.id, "staff")
         if c_id:
             role_staff = guild.get_role(c_id)
@@ -75,7 +92,7 @@ class ViewBotaoTicket(discord.ui.View):
                 category=categoria,
                 overwrites=overwrites,
                 topic=f"Atendimento privado de {user.name} (ID: {user.id})",
-                reason=f"Ticket aberto por {user.name}"
+                reason=f"Ticket aberto por {user.name}",
             )
 
             embed = discord.Embed(
@@ -86,7 +103,7 @@ class ViewBotaoTicket(discord.ui.View):
                     "• Um membro da nossa equipe de Staff responderá em breve.\n\n"
                     "⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯"
                 ),
-                color=Cores.INFO
+                color=Cores.INFO,
             )
             embed.set_author(name=f"Atendimento Privado • {user.display_name}", icon_url=user.display_avatar.url)
             embed.set_thumbnail(url=user.display_avatar.url)
@@ -107,11 +124,25 @@ class ViewFecharTicket(discord.ui.View):
 
     @discord.ui.button(label="Fechar Atendimento", style=discord.ButtonStyle.danger, emoji="🔒", custom_id="btn_fechar_ticket_geral")
     async def fechar(self, interaction: discord.Interaction, button: discord.ui.Button):
+        canal = interaction.channel
+        topic = getattr(canal, "topic", "") or ""
+        eh_dono_ticket = f"ID: {interaction.user.id})" in topic
+        pode_gerenciar = (
+            eh_dono_ticket
+            or interaction.user.guild_permissions.manage_channels
+            or tem_permissao_acao(interaction, "tickets")
+        )
+        if not pode_gerenciar:
+            await interaction.response.send_message(
+                "❌ Apenas o autor do ticket ou a equipe de suporte pode encerrar este atendimento.",
+                ephemeral=True,
+            )
+            return
+
         await interaction.response.send_message("🔒 Este ticket será excluído em **5 segundos**...", ephemeral=False)
-        import asyncio
         await asyncio.sleep(5)
         try:
-            await interaction.channel.delete(reason=f"Ticket encerrado por {interaction.user.name}")
+            await canal.delete(reason=f"Ticket encerrado por {interaction.user.name}")
         except Exception:
             pass
 
@@ -122,7 +153,18 @@ class Tickets(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    @commands.command(name="painelticket", aliases=["ticketpainel", "criarticket", "ticket"])
+    async def cog_load(self):
+        # Registra views persistentes para que botões antigos continuem funcionando após reinício
+        self.bot.add_view(ViewBotaoTicket())
+        self.bot.add_view(ViewFecharTicket())
+
+    @commands.hybrid_command(
+        name="painelticket",
+        aliases=["ticketpainel", "criarticket", "ticket"],
+        description="Envia o painel interativo de abertura de tickets no canal."
+    )
+    @commands.guild_only()
+    @app_commands.default_permissions(manage_channels=True)
     async def painelticket(self, ctx):
         """Envia o painel interativo de abertura de tickets no canal."""
         await tentar_deletar_mensagem(ctx)
@@ -133,7 +175,7 @@ class Tickets(commands.Cog):
                 description="Você precisa possuir cargo de Staff ou Tickets configurado para enviar o painel de tickets.",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
         embed = discord.Embed(
@@ -153,7 +195,11 @@ class Tickets(commands.Cog):
         embed.timestamp = discord.utils.utcnow()
 
         view = ViewBotaoTicket()
-        await ctx.send(embed=embed, view=view)
+        if getattr(ctx, "interaction", None):
+            await ctx.channel.send(embed=embed, view=view)
+            await ctx.send("✅ Painel de tickets enviado neste canal!", ephemeral=True)
+        else:
+            await ctx.send(embed=embed, view=view)
 
 
 async def setup(bot):

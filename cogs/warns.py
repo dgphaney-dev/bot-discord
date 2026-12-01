@@ -1,10 +1,12 @@
 import json
 from pathlib import Path
 import time
+from typing import Optional
 import discord
+from discord import app_commands
 from discord.ext import commands
 from config import Cores, TEMPO_DELETE_ERRO, TEMPO_DELETE_SUCESSO
-from utils.helpers import tem_permissao_acao, tentar_deletar_mensagem
+from utils.helpers import enviar_resposta, tem_permissao_acao, tentar_deletar_mensagem
 
 ARQUIVO_WARNS = Path(__file__).resolve().parent.parent / "data" / "warns.json"
 
@@ -32,7 +34,17 @@ class Warns(commands.Cog):
         self.bot = bot
         self.warns = carregar_warns()
 
-    @commands.command(name="warn", aliases=["advertir", "aviso"])
+    @commands.hybrid_command(
+        name="warn",
+        aliases=["advertir", "aviso"],
+        description="Aplica uma advertência oficial a um membro."
+    )
+    @commands.guild_only()
+    @app_commands.default_permissions(moderate_members=True)
+    @app_commands.describe(
+        membro="Membro que receberá a advertência",
+        motivo="Motivo da advertência"
+    )
     async def warn(self, ctx, membro: discord.Member, *, motivo: str = "Não especificado"):
         """Aplica uma advertência oficial a um membro."""
         await tentar_deletar_mensagem(ctx)
@@ -43,15 +55,15 @@ class Warns(commands.Cog):
                 description="Você precisa possuir cargo de Staff ou Advertências configurado para aplicar advertências.",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
         if membro == ctx.author:
-            await ctx.send("❌ Você não pode advertir a si mesmo.", delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, "❌ Você não pode advertir a si mesmo.", ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
         if membro.guild_permissions.administrator:
-            await ctx.send("❌ Você não pode advertir um Administrador.", delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, "❌ Você não pode advertir um Administrador.", ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
         guild_id_str = str(ctx.guild.id)
@@ -74,7 +86,6 @@ class Warns(commands.Cog):
 
         total_warns = len(self.warns[guild_id_str][user_id_str])
 
-        # Envia aviso na DM
         try:
             embed_dm = discord.Embed(
                 title=f"⚠️ Você recebeu uma advertência em {ctx.guild.name}",
@@ -101,9 +112,8 @@ class Warns(commands.Cog):
         embed.add_field(name="📋  Motivo Registrado", value=f"```yaml\n{motivo}\n```", inline=False)
         embed.set_footer(text=f"ID: {membro.id}", icon_url=ctx.author.display_avatar.url)
         embed.timestamp = discord.utils.utcnow()
-        await ctx.send(embed=embed, delete_after=TEMPO_DELETE_SUCESSO)
+        await enviar_resposta(ctx, embed=embed, delete_after=TEMPO_DELETE_SUCESSO)
 
-        # Log
         cog_logs = self.bot.get_cog("Logs")
         if cog_logs:
             embed_log = discord.Embed(
@@ -114,8 +124,14 @@ class Warns(commands.Cog):
             embed_log.timestamp = discord.utils.utcnow()
             await cog_logs.enviar_log(ctx.guild, embed_log)
 
-    @commands.command(name="warns", aliases=["advertencias", "verwarns"])
-    async def warns(self, ctx, membro: discord.Member = None):
+    @commands.hybrid_command(
+        name="warns",
+        aliases=["advertencias", "verwarns"],
+        description="Consulta as advertências de um membro ou as suas próprias."
+    )
+    @commands.guild_only()
+    @app_commands.describe(membro="Membro para consultar (opcional)")
+    async def warns(self, ctx, membro: Optional[discord.Member] = None):
         """Consulta as advertências de um membro ou as suas próprias."""
         await tentar_deletar_mensagem(ctx)
 
@@ -150,10 +166,20 @@ class Warns(commands.Cog):
 
         embed.set_footer(text=f"ID: {alvo.id} • Solicitado por {ctx.author.display_name}", icon_url=ctx.author.display_avatar.url)
         embed.timestamp = discord.utils.utcnow()
-        await ctx.send(embed=embed, delete_after=30)
+        await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=30)
 
-    @commands.command(name="unwarn", aliases=["removerwarn", "tirarwarn"])
-    async def unwarn(self, ctx, membro: discord.Member, indice: int = None):
+    @commands.hybrid_command(
+        name="unwarn",
+        aliases=["removerwarn", "tirarwarn"],
+        description="Remove a última advertência ou uma específica pelo número."
+    )
+    @commands.guild_only()
+    @app_commands.default_permissions(moderate_members=True)
+    @app_commands.describe(
+        membro="Membro que terá a advertência removida",
+        indice="Número da advertência (#) para remover (opcional)"
+    )
+    async def unwarn(self, ctx, membro: discord.Member, indice: Optional[int] = None):
         """Remove a última advertência ou uma específica pelo número (#)."""
         await tentar_deletar_mensagem(ctx)
 
@@ -163,7 +189,7 @@ class Warns(commands.Cog):
                 description="Você precisa de cargo de Staff ou Advertências configurado para remover advertências.",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
         guild_id_str = str(ctx.guild.id)
@@ -171,7 +197,7 @@ class Warns(commands.Cog):
 
         lista = self.warns.get(guild_id_str, {}).get(user_id_str, [])
         if not lista:
-            await ctx.send(f"⚠️ {membro.mention} não possui advertências registradas.", delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, f"⚠️ {membro.mention} não possui advertências registradas.", ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
         if indice is None:
@@ -183,7 +209,7 @@ class Warns(commands.Cog):
                     removida = lista.pop(i)
                     break
             if not removida:
-                await ctx.send(f"❌ Advertência com ID #{indice} não encontrada.", delete_after=TEMPO_DELETE_ERRO)
+                await enviar_resposta(ctx, f"❌ Advertência com ID #{indice} não encontrada.", ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
                 return
 
         salvar_warns(self.warns)
@@ -192,7 +218,7 @@ class Warns(commands.Cog):
             description=f"A advertência #{removida['id']} de {membro.mention} foi removida por {ctx.author.mention}.\nRestam: `{len(lista)}`",
             color=Cores.SUCESSO
         )
-        await ctx.send(embed=embed, delete_after=TEMPO_DELETE_SUCESSO)
+        await enviar_resposta(ctx, embed=embed, delete_after=TEMPO_DELETE_SUCESSO)
 
 
 async def setup(bot):

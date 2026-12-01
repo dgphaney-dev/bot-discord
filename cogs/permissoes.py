@@ -1,8 +1,11 @@
+from typing import Literal
 import discord
+from discord import app_commands
 from discord.ext import commands
 from config import Cores, TEMPO_DELETE_ERRO, TEMPO_DELETE_SUCESSO
 from utils.helpers import (
     carregar_permissoes,
+    enviar_resposta,
     obter_cargo_permissao,
     salvar_permissoes,
     tentar_deletar_mensagem,
@@ -143,7 +146,7 @@ class SelectCargoPerm(discord.ui.RoleSelect):
         await interaction.followup.send(
             f"ℹ️ Cargo {view.cargo_selecionado_pendente.mention} selecionado!\n"
             f"• Clique em **'✅ Salvar Neste'** para cadastrar apenas em **{info_mod['nome']}**.\n"
-            "• Ou clique em **'⚡ Aplicar nesta Página'** para cadastrar em **todas as 3 opções desta página**!",
+            "• Ou clique em **'⚡ Aplicar nesta Página'** para cadastrar em **todas as opções desta página**!",
             ephemeral=True
         )
 
@@ -162,13 +165,11 @@ class ViewPainelStaff(discord.ui.View):
     def atualizar_itens(self):
         self.clear_items()
 
-        # Dropdowns
         self.select_modulo = SelectModuloPerm(self.pagina_atual, self.modulo_atual)
         self.select_cargo = SelectCargoPerm()
         self.add_item(self.select_modulo)
         self.add_item(self.select_cargo)
 
-        # Botão Confirmar e Salvar no módulo selecionado
         btn_confirmar = discord.ui.Button(
             label="Salvar Neste",
             emoji="✅",
@@ -179,7 +180,6 @@ class ViewPainelStaff(discord.ui.View):
         btn_confirmar.callback = self.confirmar_cargo_modulo
         self.add_item(btn_confirmar)
 
-        # Botão Aplicar em todos os módulos da página atual
         qtd_modulos = sum(1 for m in MODULOS_PERMISSOES.values() if m["pagina"] == self.pagina_atual)
         btn_aplicar_todos = discord.ui.Button(
             label=f"Aplicar nesta Página ({qtd_modulos})",
@@ -191,7 +191,6 @@ class ViewPainelStaff(discord.ui.View):
         btn_aplicar_todos.callback = self.aplicar_cargo_pagina_inteira
         self.add_item(btn_aplicar_todos)
 
-        # Botão Resetar / Remover Cargo do módulo
         btn_remover = discord.ui.Button(
             label="Remover Cargo",
             emoji="🗑️",
@@ -201,7 +200,6 @@ class ViewPainelStaff(discord.ui.View):
         btn_remover.callback = self.remover_cargo_modulo
         self.add_item(btn_remover)
 
-        # Botão Página 1
         btn_pag1 = discord.ui.Button(
             label="Pág 1 (Moderação)",
             emoji="1️⃣",
@@ -212,7 +210,6 @@ class ViewPainelStaff(discord.ui.View):
         btn_pag1.callback = self.ir_pagina_1
         self.add_item(btn_pag1)
 
-        # Botão Página 2
         btn_pag2 = discord.ui.Button(
             label="Pág 2 (VIP & Aparência)",
             emoji="2️⃣",
@@ -223,7 +220,6 @@ class ViewPainelStaff(discord.ui.View):
         btn_pag2.callback = self.ir_pagina_2
         self.add_item(btn_pag2)
 
-        # Botão Página 3
         btn_pag3 = discord.ui.Button(
             label="Pág 3 (Canais & Suporte)",
             emoji="3️⃣",
@@ -292,24 +288,21 @@ class ViewPainelStaff(discord.ui.View):
         self.modulo_atual = "staff"
         self.cargo_selecionado_pendente = None
         self.atualizar_itens()
-        embed = self.gerar_embed()
-        await interaction.response.edit_message(embed=embed, view=self)
+        await interaction.response.edit_message(embed=self.gerar_embed(), view=self)
 
     async def ir_pagina_2(self, interaction: discord.Interaction):
         self.pagina_atual = 2
         self.modulo_atual = "vip"
         self.cargo_selecionado_pendente = None
         self.atualizar_itens()
-        embed = self.gerar_embed()
-        await interaction.response.edit_message(embed=embed, view=self)
+        await interaction.response.edit_message(embed=self.gerar_embed(), view=self)
 
     async def ir_pagina_3(self, interaction: discord.Interaction):
         self.pagina_atual = 3
         self.modulo_atual = "warn"
         self.cargo_selecionado_pendente = None
         self.atualizar_itens()
-        embed = self.gerar_embed()
-        await interaction.response.edit_message(embed=embed, view=self)
+        await interaction.response.edit_message(embed=self.gerar_embed(), view=self)
 
     async def remover_cargo_modulo(self, interaction: discord.Interaction):
         guild_id_str = str(self.guild.id)
@@ -360,131 +353,86 @@ class ViewPainelStaff(discord.ui.View):
 
         guild_id = self.guild.id
 
-        # Se for Página 1, exibe os cargos de moderação
         if self.pagina_atual == 1:
             embed.add_field(
                 name="📌  Página 1: Moderação & Punições",
                 value="Cargos responsáveis pelo controle e segurança do servidor:",
                 inline=False
             )
-            for chave, info in MODULOS_PERMISSOES.items():
-                if info["pagina"] == 1:
-                    cargo_id = obter_cargo_permissao(guild_id, chave)
-                    cargo = self.guild.get_role(cargo_id) if cargo_id else None
-                    status_str = f"🏷️ {cargo.mention}" if cargo else "*Nenhum (Apenas Admin nativo)*"
-                    embed.add_field(name=info["nome"], value=status_str, inline=True)
-
-        # Se for Página 2, exibe os cargos de gestão e utilidades
         elif self.pagina_atual == 2:
             embed.add_field(
                 name="📌  Página 2: Gestão VIP & Bot",
                 value="Cargos que podem gerenciar sistemas avançados do bot:",
                 inline=False
             )
-            for chave, info in MODULOS_PERMISSOES.items():
-                if info["pagina"] == 2:
-                    cargo_id = obter_cargo_permissao(guild_id, chave)
-                    cargo = self.guild.get_role(cargo_id) if cargo_id else None
-                    status_str = f"🏷️ {cargo.mention}" if cargo else "*Nenhum (Apenas Admin nativo)*"
-                    embed.add_field(name=info["nome"], value=status_str, inline=True)
-
-        # Se for Página 3, exibe suporte, canais, warns e logs
         else:
             embed.add_field(
                 name="📌  Página 3: Canais, Suporte & Logs",
                 value="Cargos que podem gerenciar tickets, warns, canais e registros:",
                 inline=False
             )
-            for chave, info in MODULOS_PERMISSOES.items():
-                if info["pagina"] == 3:
-                    cargo_id = obter_cargo_permissao(guild_id, chave)
-                    cargo = self.guild.get_role(cargo_id) if cargo_id else None
-                    status_str = f"🏷️ {cargo.mention}" if cargo else "*Nenhum (Apenas Admin nativo)*"
-                    embed.add_field(name=info["nome"], value=status_str, inline=True)
+
+        for chave, info in MODULOS_PERMISSOES.items():
+            if info["pagina"] == self.pagina_atual:
+                cargo_id = obter_cargo_permissao(guild_id, chave)
+                cargo = self.guild.get_role(cargo_id) if cargo_id else None
+                status_str = f"🏷️ {cargo.mention}" if cargo else "*Nenhum (Apenas Admin nativo)*"
+                embed.add_field(name=info["nome"], value=status_str, inline=True)
 
         embed.set_footer(text=f"{self.guild.name} • Navegue pelas páginas 1, 2 e 3 abaixo", icon_url=self.autor.display_avatar.url)
         embed.timestamp = discord.utils.utcnow()
         return embed
 
 
+ModuloLiteral = Literal[
+    "staff", "ban", "kick", "mute", "clear", "vip", "cargos",
+    "customizacao", "warn", "canais", "tickets", "welcome", "logs"
+]
+
+
 class Permissoes(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    # ========================================================
-    # COMANDO: PAINEL DE CONFIGURAÇÃO DE STAFF (!staff / !permissoes)
-    # ========================================================
-    @commands.command(
+    @commands.hybrid_command(
         name="staff",
-        aliases=["configstaff", "permissoes", "perms", "painel_staff", "painelstaff", "moderadores", "painelmod", "painelmoderadores"]
+        aliases=["configstaff", "permissoes", "perms", "painel_staff", "painelstaff", "moderadores", "painelmod", "painelmoderadores"],
+        description="Abre o painel interativo de configuração de cargos de Staff."
     )
+    @commands.guild_only()
+    @app_commands.default_permissions(administrator=True)
     @commands.has_permissions(administrator=True)
     async def staff(self, ctx):
-        """Abre o Painel Interativo de Configuração de Moderadores e Staff com paginação respeitando a hierarquia."""
+        """Abre o Painel Interativo de Configuração de Moderadores e Staff."""
         await tentar_deletar_mensagem(ctx)
 
         view = ViewPainelStaff(ctx.guild, ctx.author)
         embed = view.gerar_embed()
-        await ctx.send(embed=embed, view=view, delete_after=180)
+        await enviar_resposta(ctx, embed=embed, view=view, ephemeral=True, delete_after=180)
 
-    @staff.error
-    async def staff_error(self, ctx, error):
-        await tentar_deletar_mensagem(ctx)
-        if isinstance(error, commands.MissingPermissions):
-            embed = discord.Embed(
-                title="❌ Permissão Negada",
-                description="Apenas **Administradores** podem abrir o painel de configuração de staff.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
-
-    # ========================================================
-    # COMANDO DIRETO: SETPERM (!setperm <modulo> <@cargo>)
-    # ========================================================
-    @commands.command(name="setperm", aliases=["setstaff"])
+    @commands.hybrid_command(
+        name="setperm",
+        aliases=["setstaff"],
+        description="Vincula diretamente um cargo a um módulo de permissão do bot."
+    )
+    @commands.guild_only()
+    @app_commands.default_permissions(administrator=True)
     @commands.has_permissions(administrator=True)
-    async def setperm(self, ctx, modulo: str, cargo: discord.Role):
-        """Define diretamente qual cargo tem permissão (ex: !setperm staff @Staff ou !setperm ban @Mod)."""
+    @app_commands.describe(modulo="Módulo do bot", cargo="Cargo que terá acesso ao módulo")
+    async def setperm(self, ctx, modulo: ModuloLiteral, cargo: discord.Role):
+        """Define diretamente qual cargo tem permissão para um módulo."""
         await tentar_deletar_mensagem(ctx)
 
-        modulo_limpo = modulo.lower().strip()
-        mapa_modulos = {
-            "staff": "staff",
-            "mod": "staff",
-            "moderador": "staff",
-            "admin": "staff",
-            "ban": "ban",
-            "banir": "ban",
-            "kick": "kick",
-            "expulsar": "kick",
-            "mute": "mute",
-            "silenciar": "mute",
-            "clear": "clear",
-            "limpar": "clear",
-            "purge": "clear",
-            "vip": "vip",
-            "vips": "vip",
-            "cargos": "cargos",
-            "cargo": "cargos",
-            "customizacao": "customizacao",
-            "aparencia": "customizacao",
-        }
-
-        if modulo_limpo not in mapa_modulos:
+        modulo_chave = modulo.lower().strip()
+        if modulo_chave not in MODULOS_PERMISSOES:
             modulos_validos = ", ".join(f"`{m}`" for m in MODULOS_PERMISSOES.keys())
             embed_erro = discord.Embed(
                 title="❌ Módulo Inválido",
-                description=(
-                    f"O módulo informado não existe.\n\n"
-                    f"**Módulos disponíveis:** {modulos_validos}\n\n"
-                    f"**Exemplo:** `!setperm staff @Equipe` ou `!setperm ban @Staff`"
-                ),
+                description=f"Módulos disponíveis: {modulos_validos}",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed_erro, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed_erro, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
-
-        modulo_chave = mapa_modulos[modulo_limpo]
 
         guild_id_str = str(ctx.guild.id)
         dados = carregar_permissoes()
@@ -506,43 +454,18 @@ class Permissoes(commands.Cog):
         embed_sucesso.add_field(name="📦  Módulo", value=info["nome"], inline=True)
         embed_sucesso.add_field(name="🏷️  Cargo Vinculado", value=cargo.mention, inline=True)
         embed_sucesso.set_footer(text="Membros com este cargo já podem utilizar os comandos.")
-        await ctx.send(embed=embed_sucesso, delete_after=TEMPO_DELETE_SUCESSO)
+        await enviar_resposta(ctx, embed=embed_sucesso, ephemeral=True, delete_after=TEMPO_DELETE_SUCESSO)
 
-    @setperm.error
-    async def setperm_error(self, ctx, error):
-        await tentar_deletar_mensagem(ctx)
-        if isinstance(error, commands.MissingPermissions):
-            embed = discord.Embed(
-                title="❌ Permissão Negada",
-                description="Apenas **Administradores** podem configurar cargos de staff.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
-        elif isinstance(error, commands.MissingRequiredArgument):
-            embed = discord.Embed(
-                title="❌ Uso Incorreto",
-                description=(
-                    "Você precisa informar o módulo e o cargo!\n\n"
-                    "**Exemplo:** `!setperm staff @Equipe`\n"
-                    "**Módulos:** `staff`, `ban`, `mute`, `clear`, `vip`, `cargos`, `customizacao`"
-                ),
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
-        elif isinstance(error, (commands.RoleNotFound, commands.BadArgument)):
-            embed = discord.Embed(
-                title="❌ Cargo Não Encontrado",
-                description="O cargo informado não foi encontrado neste servidor.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
-
-    # ========================================================
-    # COMANDO DIRETO: REMPERM (!remperm <modulo>)
-    # ========================================================
-    @commands.command(name="remperm", aliases=["remstaff"])
+    @commands.hybrid_command(
+        name="remperm",
+        aliases=["remstaff"],
+        description="Remove o cargo atribuído a um módulo de staff."
+    )
+    @commands.guild_only()
+    @app_commands.default_permissions(administrator=True)
     @commands.has_permissions(administrator=True)
-    async def remperm(self, ctx, modulo: str):
+    @app_commands.describe(modulo="Módulo que terá a permissão removida")
+    async def remperm(self, ctx, modulo: ModuloLiteral):
         """Remove o cargo atribuído a um módulo de staff."""
         await tentar_deletar_mensagem(ctx)
 
@@ -559,32 +482,14 @@ class Permissoes(commands.Cog):
                 description=f"O cargo configurado para o módulo `{modulo_limpo}` foi removido com sucesso.",
                 color=Cores.SUCESSO
             )
-            await ctx.send(embed=embed_sucesso, delete_after=TEMPO_DELETE_SUCESSO)
+            await enviar_resposta(ctx, embed=embed_sucesso, ephemeral=True, delete_after=TEMPO_DELETE_SUCESSO)
         else:
             embed_aviso = discord.Embed(
                 title="⚠️ Nenhuma Configuração",
                 description=f"Não havia nenhum cargo específico configurado para `{modulo_limpo}`.",
                 color=Cores.AVISO
             )
-            await ctx.send(embed=embed_aviso, delete_after=TEMPO_DELETE_ERRO)
-
-    @remperm.error
-    async def remperm_error(self, ctx, error):
-        await tentar_deletar_mensagem(ctx)
-        if isinstance(error, commands.MissingPermissions):
-            embed = discord.Embed(
-                title="❌ Permissão Negada",
-                description="Apenas Administradores podem alterar permissões de staff.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
-        elif isinstance(error, commands.MissingRequiredArgument):
-            embed = discord.Embed(
-                title="❌ Uso Incorreto",
-                description="Informe qual módulo deseja resetar!\n\n**Exemplo:** `!remperm staff`",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed_aviso, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
 
 
 async def setup(bot):

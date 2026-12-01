@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 import re
 import discord
-from config import CARGO_PERM_MUTE, Cores
+from config import Cores
 
 
 def converter_tempo(tempo_str: str) -> int | None:
@@ -75,35 +75,38 @@ def obter_cargo_permissao(guild_id: int, acao: str) -> int | None:
     return dados.get(str(guild_id), {}).get(acao.lower())
 
 
-def tem_permissao_acao(ctx, acao: str) -> bool:
+def tem_permissao_acao(ctx_ou_interacao, acao: str) -> bool:
     """
-    Verifica se o autor do comando tem permissão para a ação especificada no Modo 100% Estrito.
-    Regra:
-    - O autor PRECISA OBRIGATORIAMENTE possuir o cargo configurado para a ação ou o cargo geral de Staff!
-    - Nem o Dono do Servidor nem Administradores conseguem usar sem ter o cargo cadastrado.
+    Verifica se o autor do comando/interação tem permissão para a ação especificada.
+    Compatível com commands.Context (prefixo/hybrid) e discord.Interaction.
+    Regra estrita:
+    - O usuário precisa possuir o cargo configurado para a ação ou o cargo geral de Staff.
     """
-    if not ctx.guild or not ctx.author:
+    guild = getattr(ctx_ou_interacao, "guild", None)
+    usuario = getattr(ctx_ou_interacao, "author", None) or getattr(ctx_ou_interacao, "user", None)
+    if not guild or not usuario or not hasattr(usuario, "roles"):
         return False
 
     acao_limpa = acao.lower().strip()
-    guild_id = ctx.guild.id
+    guild_id = guild.id
+    roles_ids = {role.id for role in usuario.roles}
 
-    # 1. Verifica se o autor possui o cargo geral de Staff configurado
+    # 1. Verifica se possui o cargo geral de Staff configurado
     cargo_staff_id = obter_cargo_permissao(guild_id, "staff")
-    if cargo_staff_id and any(role.id == cargo_staff_id for role in ctx.author.roles):
+    if cargo_staff_id and cargo_staff_id in roles_ids:
         return True
 
-    # 2. Verifica se o autor possui o cargo configurado especificamente para essa ação
+    # 2. Verifica se possui o cargo configurado especificamente para essa ação
     cargo_id = obter_cargo_permissao(guild_id, acao_limpa)
-    if cargo_id and any(role.id == cargo_id for role in ctx.author.roles):
+    if cargo_id and cargo_id in roles_ids:
         return True
 
     return False
 
 
-def tem_permissao_mute(ctx) -> bool:
+def tem_permissao_mute(ctx_ou_interacao) -> bool:
     """Atalho de compatibilidade para verificar permissão de mute."""
-    return tem_permissao_acao(ctx, "mute")
+    return tem_permissao_acao(ctx_ou_interacao, "mute")
 
 
 def obter_avatar_url(usuario) -> str | None:
@@ -123,12 +126,51 @@ def obter_avatar_url(usuario) -> str | None:
 
 
 async def tentar_deletar_mensagem(ctx):
-    """Tenta deletar a mensagem original do comando sem lançar erros se falhar."""
+    """
+    Tenta deletar a mensagem original apenas em comandos de texto (prefixo).
+    Ignora com segurança quando chamado via Slash Command (interaction).
+    """
+    if getattr(ctx, "interaction", None) is not None:
+        return
     try:
-        if ctx.message:
+        if getattr(ctx, "message", None):
             await ctx.message.delete()
     except (discord.Forbidden, discord.NotFound, discord.HTTPException, AttributeError):
         pass
+
+
+async def enviar_resposta(
+    ctx,
+    content: str | None = None,
+    *,
+    embed: discord.Embed | None = None,
+    view: discord.ui.View | None = None,
+    ephemeral: bool = False,
+    delete_after: float | None = None,
+):
+    """
+    Envia resposta de forma padronizada para comandos Hybrid (Slash e Prefixo):
+    - Em Slash Command: respeita `ephemeral` e evita `delete_after` em mensagens efêmeras.
+    - Em Comando de Prefixo: aplica `delete_after` para manter o chat limpo.
+    """
+    kwargs = {}
+    if content is not None:
+        kwargs["content"] = content
+    if embed is not None:
+        kwargs["embed"] = embed
+    if view is not None:
+        kwargs["view"] = view
+
+    is_slash = getattr(ctx, "interaction", None) is not None
+    if is_slash:
+        kwargs["ephemeral"] = ephemeral
+        if not ephemeral and delete_after is not None:
+            kwargs["delete_after"] = delete_after
+    else:
+        if delete_after is not None:
+            kwargs["delete_after"] = delete_after
+
+    return await ctx.send(**kwargs)
 
 
 def criar_embed_erro(titulo: str, descricao: str) -> discord.Embed:

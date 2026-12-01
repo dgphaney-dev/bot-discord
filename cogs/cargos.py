@@ -1,8 +1,8 @@
-import asyncio
 import discord
+from discord import app_commands
 from discord.ext import commands
 from config import Cores, TEMPO_DELETE_ERRO, TEMPO_DELETE_SUCESSO
-from utils.helpers import tem_permissao_acao, tentar_deletar_mensagem
+from utils.helpers import enviar_resposta, tem_permissao_acao, tentar_deletar_mensagem
 
 
 class ModalCriarCargo(discord.ui.Modal, title="Criar Novo Cargo"):
@@ -33,7 +33,6 @@ class ModalCriarCargo(discord.ui.Modal, title="Criar Novo Cargo"):
         cor_hex = self.cor_cargo.value.strip() if self.cor_cargo.value else ""
         perms_texto = self.permissoes_cargo.value.lower() if self.permissoes_cargo.value else ""
 
-        # Parser para cor hexadecimal
         cor = discord.Color.default()
         if cor_hex:
             if not cor_hex.startswith("#"):
@@ -48,7 +47,6 @@ class ModalCriarCargo(discord.ui.Modal, title="Criar Novo Cargo"):
                 )
                 await interaction.followup.send(embed=embed_aviso, ephemeral=True)
 
-        # Mapeamento de permissões
         perms = discord.Permissions.none()
         if perms_texto:
             lista_perms = [p.strip() for p in perms_texto.split(",")]
@@ -82,13 +80,7 @@ class ModalCriarCargo(discord.ui.Modal, title="Criar Novo Cargo"):
             embed.add_field(name="Cor Hex", value=f"`{str(novo_cargo.color)}`", inline=True)
             embed.add_field(name="Administrador", value="`Sim`" if perms.administrator else "`Não`", inline=False)
 
-            msg = await interaction.followup.send(embed=embed, ephemeral=False, wait=True)
-
-            await asyncio.sleep(TEMPO_DELETE_SUCESSO)
-            try:
-                await msg.delete()
-            except (discord.NotFound, discord.HTTPException):
-                pass
+            await interaction.followup.send(embed=embed, ephemeral=True)
 
         except discord.Forbidden:
             embed_erro = discord.Embed(
@@ -112,10 +104,10 @@ class ViewCriarCargo(discord.ui.View):
 
     @discord.ui.button(label="Criar Cargo", style=discord.ButtonStyle.green, custom_id="btn_criar_cargo", emoji="➕")
     async def botao_criar_cargo(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if not interaction.user.guild_permissions.manage_roles:
+        if not interaction.user.guild_permissions.manage_roles and not tem_permissao_acao(interaction, "cargos"):
             embed_erro = discord.Embed(
                 title="❌ Permissão Negada",
-                description="Você precisa da permissão de `Gerenciar Cargos` para usar este recurso.",
+                description="Você precisa da permissão de `Gerenciar Cargos` ou do cargo autorizado para usar este recurso.",
                 color=Cores.ERRO
             )
             await interaction.response.send_message(embed=embed_erro, ephemeral=True)
@@ -134,10 +126,10 @@ class SelectSetCargo(discord.ui.RoleSelect):
         )
 
     async def callback(self, interaction: discord.Interaction):
-        if not interaction.user.guild_permissions.manage_roles:
+        if not interaction.user.guild_permissions.manage_roles and not tem_permissao_acao(interaction, "cargos"):
             embed_erro = discord.Embed(
                 title="❌ Permissão Negada",
-                description="Você não tem a permissão de `Gerenciar Cargos` necessária para realizar essa ação.",
+                description="Você não tem permissão necessária para alterar cargos.",
                 color=Cores.ERRO
             )
             await interaction.response.send_message(embed=embed_erro, ephemeral=True)
@@ -145,7 +137,6 @@ class SelectSetCargo(discord.ui.RoleSelect):
 
         cargo_selecionado = self.values[0]
 
-        # Hierarquia do bot
         if cargo_selecionado >= interaction.guild.me.top_role:
             embed_erro = discord.Embed(
                 title="❌ Hierarquia do Bot",
@@ -155,7 +146,6 @@ class SelectSetCargo(discord.ui.RoleSelect):
             await interaction.response.send_message(embed=embed_erro, ephemeral=True)
             return
 
-        # Hierarquia do usuário
         if cargo_selecionado >= interaction.user.top_role and not interaction.user.guild_permissions.administrator:
             embed_erro = discord.Embed(
                 title="❌ Hierarquia de Membro",
@@ -201,7 +191,16 @@ class Cargos(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    @commands.command(name="cargos", aliases=["painel_cargos"])
+    async def cog_load(self):
+        self.bot.add_view(ViewCriarCargo())
+
+    @commands.hybrid_command(
+        name="cargos",
+        aliases=["painel_cargos"],
+        description="Abre o painel interativo com formulário para criar novos cargos."
+    )
+    @commands.guild_only()
+    @app_commands.default_permissions(manage_roles=True)
     async def cargos(self, ctx):
         """Envia um botão no chat que abre o formulário interativo de criação de cargos."""
         await tentar_deletar_mensagem(ctx)
@@ -209,10 +208,10 @@ class Cargos(commands.Cog):
         if not tem_permissao_acao(ctx, "cargos"):
             embed = discord.Embed(
                 title="❌ Permissão Negada",
-                description="Você precisa de permissão de `Gerenciar Cargos` ou do cargo autorizado para criar cargos.",
+                description="Você precisa possuir o cargo autorizado de Staff ou Cargos para criar cargos.",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
         embed = discord.Embed(
@@ -224,31 +223,26 @@ class Cargos(commands.Cog):
             color=Cores.SUCESSO
         )
         embed.set_footer(text="Apenas membros autorizados podem usar este painel.")
-        await ctx.send(embed=embed, view=ViewCriarCargo(), delete_after=30)
+        await enviar_resposta(ctx, embed=embed, view=ViewCriarCargo(), ephemeral=True, delete_after=60)
 
-    @cargos.error
-    async def cargos_error(self, ctx, error):
-        await tentar_deletar_mensagem(ctx)
-        if isinstance(error, commands.MissingPermissions):
-            embed = discord.Embed(
-                title="❌ Permissão Negada",
-                description="Você não tem permissão para usar este comando.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
-
-    @commands.command(name="setcargo")
+    @commands.hybrid_command(
+        name="setcargo",
+        description="Adiciona ou remove cargos de um membro usando um seletor interativo."
+    )
+    @commands.guild_only()
+    @app_commands.default_permissions(manage_roles=True)
+    @app_commands.describe(membro="Membro que terá os cargos gerenciados")
     async def setcargo(self, ctx, membro: discord.Member):
-        """Abre um menu interativo de seleção de cargos para adicionar ou remover do usuário mencionado."""
+        """Abre um menu interativo de seleção de cargos para adicionar ou remover."""
         await tentar_deletar_mensagem(ctx)
 
         if not tem_permissao_acao(ctx, "cargos"):
             embed = discord.Embed(
                 title="❌ Permissão Negada",
-                description="Você precisa de permissão de `Gerenciar Cargos` ou do cargo autorizado para alterar cargos.",
+                description="Você precisa possuir o cargo autorizado de Staff ou Cargos para alterar cargos.",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
         embed = discord.Embed(
@@ -258,35 +252,7 @@ class Cargos(commands.Cog):
         )
         embed.set_thumbnail(url=membro.display_avatar.url)
         embed.set_footer(text="O menu de seleção expira automaticamente em 60 segundos.")
-        await ctx.send(embed=embed, view=ViewSetCargo(membro), delete_after=60)
-
-    @setcargo.error
-    async def setcargo_error(self, ctx, error):
-        await tentar_deletar_mensagem(ctx)
-
-        if isinstance(error, commands.MissingPermissions):
-            embed = discord.Embed(
-                title="❌ Permissão Negada",
-                description="Você precisa da permissão de `Gerenciar Cargos` para usar este comando.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
-
-        elif isinstance(error, commands.MissingRequiredArgument):
-            embed = discord.Embed(
-                title="❌ Uso Incorreto",
-                description="Você precisa mencionar o membro para gerenciar cargos!\n\n**Exemplo:** `!setcargo @Usuario`",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
-
-        elif isinstance(error, commands.MemberNotFound):
-            embed = discord.Embed(
-                title="❌ Membro Não Encontrado",
-                description="O membro informado não foi encontrado neste servidor.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+        await enviar_resposta(ctx, embed=embed, view=ViewSetCargo(membro), ephemeral=True, delete_after=60)
 
 
 async def setup(bot):

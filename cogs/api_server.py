@@ -6,6 +6,7 @@ from pathlib import Path
 from aiohttp import web
 import discord
 from discord.ext import commands
+from config import DASHBOARD_API_KEY
 from utils.console_stream import ConsoleStream
 
 CONFIG_FILE = Path(__file__).resolve().parent.parent / "data" / "guild_configs.json"
@@ -88,9 +89,13 @@ class APIServerCog(commands.Cog):
         self.runner = web.AppRunner(self.app)
         await self.runner.setup()
         self.site = web.TCPSite(self.runner, "0.0.0.0", self.port)
-        await self.site.start()
-        ConsoleStream.log("INIT", f"API Cypher X online em http://127.0.0.1:{self.port}")
-        print(f"🚀 [Cypher X API] Rodando na porta {self.port} (http://127.0.0.1:{self.port})")
+        try:
+            await self.site.start()
+            ConsoleStream.log("INIT", f"API Cypher X online em http://127.0.0.1:{self.port}")
+            print(f"🚀 [Cypher X API] Rodando na porta {self.port} (http://127.0.0.1:{self.port})")
+        except OSError as e:
+            ConsoleStream.log("WARN", f"Porta {self.port} indisponível para API Web: {e}", level="WARN")
+            print(f"⚠️ [Cypher X API] Não foi possível abrir a porta {self.port}: {e}")
 
     async def cog_unload(self):
         if self.site:
@@ -220,6 +225,12 @@ class APIServerCog(commands.Cog):
         })
 
     async def handle_update_modules(self, request):
+        if DASHBOARD_API_KEY:
+            auth_header = request.headers.get("Authorization", "")
+            token_enviado = auth_header.replace("Bearer ", "").strip()
+            if token_enviado != DASHBOARD_API_KEY:
+                return web.json_response({"error": "Não autorizado"}, status=401)
+
         guild_id = request.match_info["guild_id"]
         try:
             payload = await request.json()

@@ -1,7 +1,8 @@
 import discord
+from discord import app_commands
 from discord.ext import commands
-from config import Cores, TEMPO_DELETE_ERRO, TEMPO_DELETE_SUCESSO
-from utils.helpers import tentar_deletar_mensagem
+from config import Cores, TEMPO_DELETE_ERRO
+from utils.helpers import enviar_resposta, tentar_deletar_mensagem
 
 
 class AutoModCog(commands.Cog, name="AutoMod"):
@@ -10,10 +11,13 @@ class AutoModCog(commands.Cog, name="AutoMod"):
     def __init__(self, bot):
         self.bot = bot
 
-    # ========================================================
-    # COMANDO: PAINEL / CRIAR REGRAS DE AUTOMOD (!automod)
-    # ========================================================
-    @commands.command(name="automod", aliases=["configautomod", "regrasautomod"])
+    @commands.hybrid_command(
+        name="automod",
+        aliases=["configautomod", "regrasautomod"],
+        description="Gerencia as regras oficiais do AutoMod nativo do Discord."
+    )
+    @commands.guild_only()
+    @app_commands.default_permissions(manage_guild=True)
     @commands.has_permissions(manage_guild=True)
     async def automod(self, ctx):
         """Abre o painel interativo de configuração de regras oficiais do AutoMod."""
@@ -28,15 +32,14 @@ class AutoModCog(commands.Cog, name="AutoMod"):
                 description="O bot precisa da permissão de **Gerenciar Servidor (Manage Server)** para gerenciar o AutoMod.",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
             return
 
         embed = discord.Embed(
             title="🛡️  GERENCIADOR OFICIAL DE AUTOMOD",
             description=(
                 f"Olá {ctx.author.mention}, configure as regras de moderação automática nativas do Discord!\n\n"
-                "Ao criar regras oficiais através do bot, ele passa a moderar ativamente o servidor "
-                "e qualifica para a **Insígnia de AutoMod** no perfil do aplicativo!\n"
+                "Ao utilizar a API oficial do Discord AutoMod, a proteção atua em tempo real sem depender da leitura de mensagens comuns.\n"
                 "──────────────────────────────────────────────"
             ),
             color=Cores.PADRAO
@@ -57,15 +60,15 @@ class AutoModCog(commands.Cog, name="AutoMod"):
             value=(
                 "• 🚫 **Anti-Convites:** Bloqueia links de outros servidores (`discord.gg`)\n"
                 "• 📢 **Anti-Mass Mention:** Bloqueia mensagens com mais de 5 menções\n"
-                "• 🤬 **Anti-Palavrões:** Bloqueia ofensas e termos tóxicos selecionados\n"
-                "• 🗑️ **Limpar Regras:** Exclui regras criadas pelo bot"
+                "• 🤬 **Anti-Spam / Palavrões:** Ativa o filtro nativo de linguagem ofensiva\n"
+                "• 🗑️ **Remover Regras:** Exclui regras criadas pelo bot"
             ),
             inline=False
         )
         embed.set_footer(text="Requer permissão de Gerenciar Servidor • Discord AutoMod API")
 
         view = ViewPainelAutoMod(self, ctx.author)
-        await ctx.send(embed=embed, view=view, delete_after=120)
+        await enviar_resposta(ctx, embed=embed, view=view, ephemeral=True, delete_after=120)
 
     @automod.error
     async def automod_error(self, ctx, error):
@@ -76,7 +79,7 @@ class AutoModCog(commands.Cog, name="AutoMod"):
                 description="Você precisa ter permissão de `Gerenciar Servidor` para configurar o AutoMod.",
                 color=Cores.ERRO
             )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+            await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=TEMPO_DELETE_ERRO)
 
 
 class ViewPainelAutoMod(discord.ui.View):
@@ -97,10 +100,9 @@ class ViewPainelAutoMod(discord.ui.View):
         guild = interaction.guild
 
         try:
-            # Verifica se já existe
             regras = await guild.fetch_automod_rules()
-            nome_regra = "🛡️・Anti-Convites (Aspas Bot)"
-            if any(r.name == nome_regra for r in regras):
+            nome_regra = "🛡️・Anti-Convites (Cypher)"
+            if any(r.name == nome_regra or "Anti-Convites" in r.name for r in regras):
                 await interaction.followup.send("⚠️ Esta regra já está ativa no servidor!", ephemeral=True)
                 return
 
@@ -109,7 +111,7 @@ class ViewPainelAutoMod(discord.ui.View):
                 event_type=discord.AutoModRuleEventType.message_send,
                 trigger=discord.AutoModTrigger(
                     type=discord.AutoModRuleTriggerType.keyword,
-                    keyword_filter=["*discord.gg/*", "*discord.com/invite/*"]
+                    keyword_filter=["*discord.gg/*", "*discord.com/invite/*", "*discordapp.com/invite/*"]
                 ),
                 actions=[
                     discord.AutoModRuleAction(
@@ -125,15 +127,15 @@ class ViewPainelAutoMod(discord.ui.View):
         except Exception as e:
             await interaction.followup.send(f"❌ Não foi possível criar a regra: `{e}`", ephemeral=True)
 
-    @discord.ui.button(label="Ativar Anti-Menção em Massa", emoji="📢", style=discord.ButtonStyle.primary)
+    @discord.ui.button(label="Ativar Anti-Menção", emoji="📢", style=discord.ButtonStyle.primary)
     async def btn_anti_mencao(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.defer(ephemeral=True)
         guild = interaction.guild
 
         try:
             regras = await guild.fetch_automod_rules()
-            nome_regra = "🛡️・Anti-Mass Mention (Aspas Bot)"
-            if any(r.name == nome_regra for r in regras):
+            nome_regra = "🛡️・Anti-Mass Mention (Cypher)"
+            if any(r.name == nome_regra or "Anti-Mass Mention" in r.name for r in regras):
                 await interaction.followup.send("⚠️ Esta regra já está ativa no servidor!", ephemeral=True)
                 return
 
@@ -154,7 +156,40 @@ class ViewPainelAutoMod(discord.ui.View):
                 reason="AutoMod configurado pelo painel"
             )
 
-            await interaction.followup.send("✅ Regra oficial de **Anti-Menção em Massa** (limite: 5) instalada com sucesso!", ephemeral=True)
+            await interaction.followup.send("✅ Regra oficial de **Anti-Menção em Massa** (limite: 5) instalada!", ephemeral=True)
+        except Exception as e:
+            await interaction.followup.send(f"❌ Não foi possível criar a regra: `{e}`", ephemeral=True)
+
+    @discord.ui.button(label="Ativar Filtro Ofensas", emoji="🤬", style=discord.ButtonStyle.secondary)
+    async def btn_anti_ofensas(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True)
+        guild = interaction.guild
+
+        try:
+            regras = await guild.fetch_automod_rules()
+            nome_regra = "🛡️・Filtro de Ofensas (Cypher)"
+            if any(r.name == nome_regra or "Filtro de Ofensas" in r.name for r in regras):
+                await interaction.followup.send("⚠️ Esta regra já está ativa no servidor!", ephemeral=True)
+                return
+
+            await guild.create_automod_rule(
+                name=nome_regra,
+                event_type=discord.AutoModRuleEventType.message_send,
+                trigger=discord.AutoModTrigger(
+                    type=discord.AutoModRuleTriggerType.keyword_preset,
+                    presets=discord.AutoModPresets(profanity=True, insults=True, slurs=True)
+                ),
+                actions=[
+                    discord.AutoModRuleAction(
+                        type=discord.AutoModRuleActionType.block_message,
+                        custom_message="Linguagem ofensiva bloqueada pelo AutoMod."
+                    )
+                ],
+                enabled=True,
+                reason="AutoMod configurado pelo painel"
+            )
+
+            await interaction.followup.send("✅ Regra oficial de **Filtro de Ofensas** instalada com sucesso!", ephemeral=True)
         except Exception as e:
             await interaction.followup.send(f"❌ Não foi possível criar a regra: `{e}`", ephemeral=True)
 
@@ -167,7 +202,7 @@ class ViewPainelAutoMod(discord.ui.View):
             regras = await guild.fetch_automod_rules()
             removidas = 0
             for r in regras:
-                if "Aspas Bot" in r.name:
+                if "Cypher" in r.name or "Aspas Bot" in r.name:
                     await r.delete(reason="Regra removida pelo moderador")
                     removidas += 1
 

@@ -1,7 +1,8 @@
 import discord
+from discord import app_commands
 from discord.ext import commands
-from config import Cores, PREFIXO, TEMPO_DELETE_ERRO, VIP_CORES
-from utils.helpers import tentar_deletar_mensagem
+from config import Cores, TEMPO_DELETE_ERRO, VIP_CORES, obter_prefixo_salvo
+from utils.helpers import enviar_resposta, tentar_deletar_mensagem
 
 
 class MenuPainel(discord.ui.Select):
@@ -113,13 +114,8 @@ class MenuPainel(discord.ui.Select):
         )
 
     async def callback(self, interaction: discord.Interaction):
-        if not interaction.user.guild_permissions.manage_messages:
-            await interaction.response.send_message(
-                "❌ Você precisa de permissão de `Gerenciar Mensagens` para navegar neste painel.",
-                ephemeral=True
-            )
-            return
-
+        prefixo_atual = getattr(interaction.client, "custom_prefix", None) or obter_prefixo_salvo()
+        PREFIXO = prefixo_atual
         opcao = self.values[0]
         embed_resposta = None
 
@@ -128,7 +124,7 @@ class MenuPainel(discord.ui.Select):
                 title="⚡  CENTRAL DE COMANDOS & AJUDA",
                 description=(
                     f"> Olá {interaction.user.mention}, seja muito bem-vindo à central oficial de ajuda!\n"
-                    f"> Navegue através do menu abaixo para consultar sintaxes, permissões e exemplos.\n\n"
+                    f"> Todos os comandos funcionam por **Slash (`/`)** e por prefixo (`{prefixo_atual}`).\n\n"
                     "⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯"
                 ),
                 color=Cores.INFO
@@ -139,23 +135,23 @@ class MenuPainel(discord.ui.Select):
             embed_resposta.add_field(
                 name="📁  Categorias do Sistema",
                 value=(
-                    "• 🔨 **Banimento:** Punições e desbanimentos com GIF\n"
-                    "• 🔇 **Silenciamento:** Mute temporário configurável (`10m`, `2h`)\n"
-                    f"• 🧹 **Limpeza:** Remoção de mensagens em lote (`{PREFIXO}clear`)\n"
-                    "• ⚠️ **Advertências:** Registro e histórico de warns (`!warn`)\n"
-                    "• 🔒 **Canais:** Trancar (`!lock`), liberar (`!unlock`) e slowmode\n"
-                    "• 🎟️ **Tickets:** Atendimento privado interativo (`!painelticket`)\n"
-                    "• 👋 **Boas-Vindas:** Mensagens de entrada e cargo automático (`!setwelcome`)\n"
-                    "• 📋 **Auditoria:** Canal de registros da Staff (`!setlogs`)\n"
-                    f"• 🏷️ **Cargos:** Criação via Modal e gestão interativa\n"
-                    "• ⚙️ **Aparência:** Troca de avatar, banner e nome do bot\n"
-                    f"• 💎 **VIP:** Painel interativo com calls, cargos e amigos (`{PREFIXO}vip`)\n"
-                    f"• 🛡️ **Permissões:** Cargos personalizados para cada módulo (`{PREFIXO}staff`)\n"
-                    "• 🤖 **Inteligência Artificial:** Gemini ultra rápido sem prefixo"
+                    "• 🔨 **Banimento:** Punições e desbanimentos (`/ban`, `/unban`)\n"
+                    "• 🔇 **Silenciamento:** Timeout oficial do Discord (`/mute`, `/unmute`)\n"
+                    "• 🧹 **Limpeza:** Remoção de mensagens em lote (`/clear`)\n"
+                    "• ⚠️ **Advertências:** Registro e histórico de warns (`/warn`, `/warns`)\n"
+                    "• 🔒 **Canais:** Trancar (`/lock`), liberar (`/unlock`) e `/slowmode`\n"
+                    "• 🎟️ **Tickets:** Atendimento privado interativo (`/painelticket`)\n"
+                    "• 👋 **Boas-Vindas:** Canal de entrada e auto-cargo (`/setwelcome`)\n"
+                    "• 📋 **Auditoria:** Canal de registros da Staff (`/setlogs`)\n"
+                    "• 🏷️ **Cargos:** Criação via Modal e gestão (`/cargos`, `/setcargo`)\n"
+                    "• ⚙️ **Aparência:** Avatar, banner, nome e prefixo (`/avatar_bot`, `/setprefix`)\n"
+                    "• 💎 **VIP:** Painel com calls, cargos e amigos (`/vip`)\n"
+                    "• 🛡️ **Permissões:** Cargos personalizados por módulo (`/staff`)\n"
+                    "• 🤖 **Inteligência Artificial:** Converse via `/ia` ou menção"
                 ),
                 inline=False
             )
-            embed_resposta.set_footer(text=f"{interaction.guild.name} • Prefixo: {PREFIXO}", icon_url=interaction.user.display_avatar.url)
+            embed_resposta.set_footer(text=f"{interaction.guild.name} • Slash (/) e Prefixo: {prefixo_atual}", icon_url=interaction.user.display_avatar.url)
             embed_resposta.timestamp = discord.utils.utcnow()
 
         elif opcao == "ban":
@@ -640,17 +636,25 @@ class Painel(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    @commands.command(name="painel", aliases=["ajuda"])
-    @commands.has_permissions(manage_messages=True)
+    async def cog_load(self):
+        self.bot.add_view(PainelView())
+
+    @commands.hybrid_command(
+        name="ajuda",
+        aliases=["painel", "help"],
+        description="Abre a central interativa de ajuda e comandos do servidor."
+    )
+    @commands.guild_only()
     async def painel(self, ctx):
         """Envia o painel interativo de ajuda e comandos no chat."""
         await tentar_deletar_mensagem(ctx)
+        prefixo_atual = getattr(self.bot, "custom_prefix", None) or obter_prefixo_salvo()
 
         embed = discord.Embed(
             title="⚡  CENTRAL DE COMANDOS & AJUDA",
             description=(
                 f"> Olá {ctx.author.mention}, seja muito bem-vindo à central oficial de comandos!\n"
-                f"> Navegue pelo menu de seleção abaixo para consultar sintaxes e exemplos.\n\n"
+                f"> Todos os comandos funcionam por **Slash (`/`)** e por prefixo (`{prefixo_atual}`).\n\n"
                 "⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯"
             ),
             color=Cores.INFO
@@ -661,39 +665,34 @@ class Painel(commands.Cog):
         embed.add_field(
             name="📁  Categorias do Sistema",
             value=(
-                "• 🔨 **Banimento:** Punições e desbanimentos com GIF\n"
-                "• 🔇 **Silenciamento:** Mute temporário configurável (`10m`, `2h`)\n"
-                f"• 🧹 **Limpeza:** Remoção de mensagens em lote (`{PREFIXO}clear`)\n"
-                "• ⚠️ **Advertências:** Registro e histórico de warns (`!warn`)\n"
-                "• 🔒 **Canais:** Trancar (`!lock`), liberar (`!unlock`) e slowmode\n"
-                "• 🎟️ **Tickets:** Atendimento privado interativo (`!painelticket`)\n"
-                "• 👋 **Boas-Vindas:** Mensagens de entrada e cargo automático (`!setwelcome`)\n"
-                "• 📋 **Auditoria:** Canal de registros da Staff (`!setlogs`)\n"
-                f"• 🏷️ **Cargos:** Criação via Modal e gestão interativa\n"
-                "• ⚙️ **Aparência:** Troca de avatar, banner e nome do bot\n"
-                f"• 💎 **VIP:** Painel interativo com calls, cargos e amigos (`{PREFIXO}vip`)\n"
-                f"• 🛡️ **Permissões:** Cargos personalizados para cada módulo (`{PREFIXO}staff`)\n"
-                "• 🤖 **Inteligência Artificial:** Gemini ultra rápido sem prefixo"
+                "• 🔨 **Banimento:** Punições e desbanimentos (`/ban`, `/unban`)\n"
+                "• 🔇 **Silenciamento:** Timeout oficial do Discord (`/mute`, `/unmute`)\n"
+                "• 🧹 **Limpeza:** Remoção de mensagens em lote (`/clear`)\n"
+                "• ⚠️ **Advertências:** Registro e histórico de warns (`/warn`, `/warns`)\n"
+                "• 🔒 **Canais:** Trancar (`/lock`), liberar (`/unlock`) e `/slowmode`\n"
+                "• 🎟️ **Tickets:** Atendimento privado interativo (`/painelticket`)\n"
+                "• 👋 **Boas-Vindas:** Canal de entrada e auto-cargo (`/setwelcome`)\n"
+                "• 📋 **Auditoria:** Canal de registros da Staff (`/setlogs`)\n"
+                "• 🏷️ **Cargos:** Criação via Modal e gestão (`/cargos`, `/setcargo`)\n"
+                "• ⚙️ **Aparência:** Avatar, banner, nome e prefixo (`/avatar_bot`, `/setprefix`)\n"
+                "• 💎 **VIP:** Painel com calls, cargos e amigos (`/vip`)\n"
+                "• 🛡️ **Permissões:** Cargos personalizados por módulo (`/staff`)\n"
+                "• 🤖 **Inteligência Artificial:** Converse via `/ia` ou menção"
             ),
             inline=False
         )
-        embed.set_footer(text=f"{ctx.guild.name} • Prefixo: {PREFIXO}", icon_url=ctx.author.display_avatar.url)
+        embed.set_footer(text=f"{ctx.guild.name} • Slash (/) e Prefixo: {prefixo_atual}", icon_url=ctx.author.display_avatar.url)
         embed.timestamp = discord.utils.utcnow()
 
-        await ctx.send(embed=embed, view=PainelView(), delete_after=180)
+        await enviar_resposta(ctx, embed=embed, view=PainelView(), ephemeral=True, delete_after=180)
 
-    @painel.error
-    async def painel_error(self, ctx, error):
-        await tentar_deletar_mensagem(ctx)
-        if isinstance(error, commands.MissingPermissions):
-            embed = discord.Embed(
-                title="❌ Permissão Negada",
-                description="Você precisa da permissão de `Gerenciar Mensagens` para abrir o painel de ajuda.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
-
-    @commands.command(name="cores", aliases=["paleta", "cor"])
+    @commands.hybrid_command(
+        name="cores",
+        aliases=["paleta", "cor"],
+        description="Exibe a paleta atual de cores configurada para os embeds."
+    )
+    @commands.guild_only()
+    @app_commands.default_permissions(administrator=True)
     @commands.has_permissions(administrator=True)
     async def cores(self, ctx):
         """Exibe a paleta atual de cores configurada para os embeds."""
@@ -723,18 +722,7 @@ class Painel(commands.Cog):
             inline=False
         )
         embed.set_footer(text="Para alterar qualquer cor, edite as variáveis COR_EMBED_* no arquivo .env!")
-        await ctx.send(embed=embed, delete_after=30)
-
-    @cores.error
-    async def cores_error(self, ctx, error):
-        await tentar_deletar_mensagem(ctx)
-        if isinstance(error, commands.MissingPermissions):
-            embed = discord.Embed(
-                title="❌ Permissão Negada",
-                description="Apenas Administradores podem visualizar a paleta de cores técnica.",
-                color=Cores.ERRO
-            )
-            await ctx.send(embed=embed, delete_after=TEMPO_DELETE_ERRO)
+        await enviar_resposta(ctx, embed=embed, ephemeral=True, delete_after=30)
 
 
 async def setup(bot):
