@@ -140,6 +140,12 @@ class MenuPainel(discord.ui.Select):
                 emoji="📸",
                 value="insta"
             ),
+            discord.SelectOption(
+                label="Verificação V2 (/verificacao_configurar)",
+                description="Escolha de verificador, canal sigiloso e cargo verificado",
+                emoji="☑️",
+                value="verificacao"
+            ),
         ]
         super().__init__(
             placeholder="Selecione uma categoria para explorar os comandos...",
@@ -189,7 +195,9 @@ class MenuPainel(discord.ui.Select):
                     "• 💎 **VIP:** `/vip`, `/painelvip`, `/setvip` e `/removervip`\n"
                     "• 🤖 **IA Gemini:** `/ia`, `/personagem`, `/limparconversa`\n"
                     "• 🎉 **Sorteios & J2C:** `/sorteio`, `/j2c_configurar`, `/call`\n"
-                    "• 📊 **Utilidades:** `/enquete`, `/anuncio` e `/lembrete`"
+                    "• 📊 **Utilidades:** `/enquete`, `/anuncio` e `/lembrete`\n"
+                    "• 📸 **Instagram:** `/insta` e `/insta_configurar`\n"
+                    "• ☑️ **Verificação:** `/verificacao_configurar` e `/verificacao_painel`"
                 ),
                 inline=False
             )
@@ -539,6 +547,24 @@ class MenuPainel(discord.ui.Select):
             )
             embed_resposta.set_footer(text="/insta aberto a todos • /insta_configurar requer Gerenciar Servidor")
 
+        elif opcao == "verificacao":
+            embed_resposta = discord.Embed(
+                title="☑️  SISTEMA DE VERIFICAÇÃO V2",
+                description="Painel configurável para verificação com escolha de verificador e sigilo total.\n──────────────────────────────────────────────",
+                color=0xFF00D4
+            )
+            embed_resposta.add_field(
+                name="⚙️  Configurar & Publicar",
+                value=(
+                    "```fix\n/verificacao_configurar\n```\n"
+                    "• Defina **verificadores**, **cargo verificado**, **banner**, **textos**, **cor** e **logs** sigilosos\n"
+                    "• `/verificacao_painel` — Publica o painel V2 com o menu de verificadores\n"
+                    "• No canal privado: botões de **Aprovar (`✅`)**, **Recusar (`❌`)**, **Trocar Verificador (`🔄`)** e **Cancelar (`🔒`)**"
+                ),
+                inline=False
+            )
+            embed_resposta.set_footer(text="Permissão necessária: Gerenciar Servidor ou Cargo de Staff")
+
         if embed_resposta:
             if interaction.guild and interaction.guild.icon:
                 embed_resposta.set_thumbnail(url=interaction.guild.icon.url)
@@ -602,7 +628,8 @@ class Painel(commands.Cog):
                 "• 🤖 **IA Gemini:** `/ia`, `/personagem`, `/limparconversa`\n"
                 "• 🎉 **Sorteios & J2C:** `/sorteio`, `/j2c_configurar`, `/call`\n"
                 "• 📊 **Utilidades:** `/enquete`, `/anuncio` e `/lembrete`\n"
-                "• 📸 **Instagram:** `/insta` e `/insta_configurar`"
+                "• 📸 **Instagram:** `/insta` e `/insta_configurar`\n"
+                "• ☑️ **Verificação:** `/verificacao_configurar` e `/verificacao_painel`"
             ),
             inline=False
         )

@@ -62,6 +62,9 @@ Bot completo para Discord em Python, desenvolvido com arquitetura modular de **C
 - **Instagram do Servidor (`/insta`, `/insta_configurar`):**
   - Feed estilo Instagram com card magenta (Components V2), botões interativos de curtidas ao vivo, lista de curtidas, comentários via Modal e exclusão pelo autor ou moderação.
 
+- **Verificação V2 (`/verificacao_configurar`, `/verificacao_painel`):**
+  - Painel configurável (título, banner, cor, cargos e lista de verificadores) que abre canal privado exclusivo com aprovação automática de cargo e logs sem vazar provas.
+
 ---
 
 ## Estrutura do Projeto
@@ -88,6 +91,7 @@ Bot completo para Discord em Python, desenvolvido com arquitetura modular de **C
 │   ├── sorteios.py        # Sistema de sorteios persistentes (/sorteio)
 │   ├── tickets.py         # Central de suporte V2 configurável, tickets e feedback (/suporte_configurar)
 │   ├── utilidades.py      # Enquetes ao vivo (/enquete), anúncios (/anuncio) e lembretes (/lembrete)
+│   ├── verificacao.py     # Sistema de verificação V2 com escolha de verificador (/verificacao_configurar)
 │   ├── vip.py             # Sistema VIP completo com cargos, calls e validade
 │   ├── warns.py           # Sistema de advertências e histórico
 │   └── welcome.py         # Boas-vindas e auto-role
