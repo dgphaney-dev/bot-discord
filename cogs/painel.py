@@ -152,6 +152,12 @@ class MenuPainel(discord.ui.Select):
                 emoji="✈️",
                 value="migracao"
             ),
+            discord.SelectOption(
+                label="Seja Staff (/sejastaff_configurar)",
+                description="Painel de recrutamento com áreas, formulário e aprovação",
+                emoji="🛡️",
+                value="seja_staff"
+            ),
         ]
         super().__init__(
             placeholder="Selecione uma categoria para explorar os comandos...",
@@ -204,7 +210,8 @@ class MenuPainel(discord.ui.Select):
                     "• 📊 **Utilidades:** `/enquete`, `/anuncio` e `/lembrete`\n"
                     "• 📸 **Instagram:** `/insta` e `/insta_configurar`\n"
                     "• ☑️ **Verificação:** `/verificacao_configurar` e `/verificacao_painel`\n"
-                    "• ✈️ **Migração:** `/migracao_configurar` e `/migracao_painel`"
+                    "• ✈️ **Migração:** `/migracao_configurar` e `/migracao_painel`\n"
+                    "• 🛡️ **Seja Staff:** `/sejastaff_configurar` e `/sejastaff_painel`"
                 ),
                 inline=False
             )
@@ -590,6 +597,24 @@ class MenuPainel(discord.ui.Select):
             )
             embed_resposta.set_footer(text="Permissão necessária: Gerenciar Servidor ou Cargo de Staff")
 
+        elif opcao == "seja_staff":
+            embed_resposta = discord.Embed(
+                title="🛡️  SISTEMA SEJA STAFF V2",
+                description="Recrutamento configurável com áreas disponíveis em badges, formulário e avaliação privada.\n──────────────────────────────────────────────",
+                color=0xFF00D4
+            )
+            embed_resposta.add_field(
+                name="⚙️  Configurar & Publicar",
+                value=(
+                    "```fix\n/sejastaff_configurar\n```\n"
+                    "• Personalize **título, textos, áreas (`Registro | Mov. Call | Eventos | Design`), banner, botão, rodapé** e **cargos**\n"
+                    "• `/sejastaff_painel` — Envia o painel V2 com botão `Abrir Ticket` + formulário Modal\n"
+                    "• **No canal privado:** **Assumir (`🙋`)**, **Aprovar (`✅`)**, **Recusar (`❌`)**, **Transcript (`📝`)** e **Fechar (`🔒`)**"
+                ),
+                inline=False
+            )
+            embed_resposta.set_footer(text="Permissão necessária: Gerenciar Servidor ou Cargo de Staff")
+
         if embed_resposta:
             if interaction.guild and interaction.guild.icon:
                 embed_resposta.set_thumbnail(url=interaction.guild.icon.url)
@@ -655,7 +680,8 @@ class Painel(commands.Cog):
                 "• 📊 **Utilidades:** `/enquete`, `/anuncio` e `/lembrete`\n"
                 "• 📸 **Instagram:** `/insta` e `/insta_configurar`\n"
                 "• ☑️ **Verificação:** `/verificacao_configurar` e `/verificacao_painel`\n"
-                "• ✈️ **Migração:** `/migracao_configurar` e `/migracao_painel`"
+                "• ✈️ **Migração:** `/migracao_configurar` e `/migracao_painel`\n"
+                "• 🛡️ **Seja Staff:** `/sejastaff_configurar` e `/sejastaff_painel`"
             ),
             inline=False
         )

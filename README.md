@@ -68,6 +68,9 @@ Bot completo para Discord em Python, desenvolvido com arquitetura modular de **C
 - **Migração de Equipe V2 (`/migracao_configurar`, `/migracao_painel`):**
   - Painel configurável com botão `Abrir Ticket`, formulário Modal (servidor de origem, cargos, experiência e provas) e análise com aprovação/recusa e logs.
 
+- **Seja Staff V2 (`/sejastaff_configurar`, `/sejastaff_painel`):**
+  - Painel de recrutamento configurável com badges de áreas disponíveis, formulário Modal e canal privado de avaliação com aprovação automática de cargo e logs.
+
 ---
 
 ## Estrutura do Projeto
@@ -91,6 +94,7 @@ Bot completo para Discord em Python, desenvolvido com arquitetura modular de **C
 │   ├── painel.py          # Central interativa de ajuda (/ajuda, /cores)
 │   ├── permissoes.py      # Painel de permissões por cargo (/staff)
 │   ├── purge.py           # Limpeza em lote de mensagens (/clear)
+│   ├── seja_staff.py      # Sistema Seja Staff V2 com áreas configuráveis (/sejastaff_configurar)
 │   ├── slash_commands.py  # Comandos utilitários (/ping, /sync)
 │   ├── sorteios.py        # Sistema de sorteios persistentes (/sorteio)
 │   ├── tickets.py         # Central de suporte V2 configurável, tickets e feedback (/suporte_configurar)
