@@ -143,3 +143,23 @@ IA_MAX_HISTORICO = int(os.getenv("IA_MAX_HISTORICO", "10"))
 # SEGURANÇA DA API DA DASHBOARD
 # ========================================================
 DASHBOARD_API_KEY = os.getenv("DASHBOARD_API_KEY", "").strip()
+
+
+def _parse_ids_env(*nomes_variaveis: str) -> list[int]:
+    """Extrai IDs numéricos de variáveis de ambiente separadas por vírgula ou espaço."""
+    ids: list[int] = []
+    for nome in nomes_variaveis:
+        bruto = os.getenv(nome, "").replace(";", ",").replace(" ", ",")
+        for parte in bruto.split(","):
+            parte = parte.strip()
+            if parte.isdigit():
+                uid = int(parte)
+                if uid not in ids:
+                    ids.append(uid)
+    return ids
+
+
+# ========================================================
+# OWNERS DO BOT (ACESSO AO PERFIL GLOBAL E /bot_owner)
+# ========================================================
+BOT_OWNER_IDS: list[int] = _parse_ids_env("BOT_OWNER_IDS", "BOT_OWNER_ID")

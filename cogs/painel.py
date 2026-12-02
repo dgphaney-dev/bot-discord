@@ -44,7 +44,7 @@ def _criar_embed_inicio(interaction: discord.Interaction) -> discord.Embed:
             "• ⚡ **Admin:** `/nuke`, `/ban_id`, `/softban`, `/lockserver`, `/unlockserver`\n"
             "• 👥 **Gestão em Massa:** `/cargo_todos`, `/mover_call`, `/desconectar_call`, `/say`\n"
             "• 🛡️ **Segurança:** `/antiraid` (Anti-Bot, Anti-Nuke, Raid) e `/logs_config`\n"
-            "• 🏷️ **Cargos & Bot:** `/cargos`, `/setcargo`, `/avatar_bot`, `/banner_bot`\n"
+            "• 🏷️ **Cargos & Bot:** `/cargos`, `/setcargo`, `/bot_owner` *(perfil: Owners)*\n"
             "• 💎 **VIP:** `/vip`, `/vip_clear`, `/painelvip`, `/setvip`, `/removervip`\n"
             "• 🤖 **IA Gemini:** `/ia`, `/personagem`, `/limparconversa`\n"
             "• 🎉 **Sorteios & J2C:** `/sorteio`, `/j2c_configurar`, `/call`\n"
@@ -155,14 +155,15 @@ def _construir_embed_categoria(opcao: str, interaction: discord.Interaction) -> 
 
     elif opcao == "customizacao":
         embed_resposta = discord.Embed(
-            title="⚙️  CUSTOMIZAÇÃO: APARÊNCIA DO BOT",
-            description="Personalize o visual e a identidade do bot diretamente pelo servidor.\n──────────────────────────────────────────────",
+            title="👑  CUSTOMIZAÇÃO: PERFIL GLOBAL DO BOT",
+            description="Comandos exclusivos para os Owners do bot alterarem avatar, banner, nome e lista de Owners.\n──────────────────────────────────────────────",
             color=Cores.AVISO,
         )
         embed_resposta.add_field(name="🖼️  Avatar", value="`/avatar_bot` *(envie link ou anexe arquivo direto)*", inline=False)
         embed_resposta.add_field(name="🎨  Banner", value="`/banner_bot` *(envie link ou anexe arquivo direto)*", inline=False)
         embed_resposta.add_field(name="📛  Nome do Bot", value="`/nome_bot novo_nome:...`", inline=False)
-        embed_resposta.set_footer(text="Permissão necessária: Administrador")
+        embed_resposta.add_field(name="👑  Lista de Owners", value="`/bot_owner` *(gerenciar quem pode editar o perfil do bot)*", inline=False)
+        embed_resposta.set_footer(text="Permissão necessária: Dono / Owner do Bot")
 
     elif opcao == "vip":
         embed_resposta = discord.Embed(
@@ -543,7 +544,7 @@ class MenuPainelAdmin(_MenuCategoriaBase):
             discord.SelectOption(label="Anti-Raid & Anti-Nuke (/antiraid)", description="Proteção contra raids, bots e exclusões em massa", emoji="☢️", value="antiraid"),
             discord.SelectOption(label="Administração Avançada (/nuke, /lockserver)", description="Nuke, hackban, softban, cargo em massa e calls", emoji="⚡", value="admin"),
             discord.SelectOption(label="Auditoria & Logs (/setlogs)", description="Canal oficial para registros da Staff", emoji="📋", value="logs"),
-            discord.SelectOption(label="Aparência do Bot", description="Alterar nome, avatar e banner do bot", emoji="⚙️", value="customizacao"),
+            discord.SelectOption(label="Aparência do Bot (Owner)", description="Avatar, banner, nome e /bot_owner (Apenas Owners)", emoji="👑", value="customizacao"),
         ]
         super().__init__(
             placeholder="🛡️ Moderação, Administração & Segurança...",

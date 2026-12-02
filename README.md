@@ -97,7 +97,7 @@ Bot completo para Discord em Python, desenvolvido com arquitetura modular de **C
 │   ├── canais.py          # Controle de canais (/lock, /unlock, /slowmode)
 │   ├── cargos.py          # Criação e gestão interativa de cargos (/cargos, /setcargo)
 │   ├── chat_ia.py         # Conversação inteligente com Google Gemini (/ia, /personagem)
-│   ├── custom_bot.py      # Customização de avatar, banner e nome do bot
+│   ├── custom_bot.py      # Customização de avatar, banner e nome do bot (Owners) + /bot_owner
 │   ├── info.py            # Informações detalhadas de perfil, badges e servidor
 │   ├── influencer.py      # Painel Seja Influencer V2 configurável (/influencer_configurar)
 │   ├── insta.py           # Feed estilo Instagram com curtidas, comentários e remoção

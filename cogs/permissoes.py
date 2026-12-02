@@ -54,9 +54,9 @@ MODULOS_PERMISSOES = {
         "pagina": 2
     },
     "customizacao": {
-        "nome": "⚙️ Aparência do Bot (Avatar/Banner/Nome)",
-        "desc": "Permite alterar nome, foto e banner do bot",
-        "emoji": "⚙️",
+        "nome": "🤖 IA do Servidor (/personagem e /setcanalia)",
+        "desc": "Permite configurar personalidade e canal da IA neste servidor",
+        "emoji": "🤖",
         "pagina": 2
     },
     "warn": {

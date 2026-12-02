@@ -3,7 +3,8 @@ import json
 from pathlib import Path
 import re
 import discord
-from config import Cores
+from config import BOT_OWNER_IDS, Cores
+from utils.v2_helpers import carregar_json_seguro, salvar_json_seguro
 
 
 def converter_tempo(tempo_str: str) -> int | None:
@@ -182,3 +183,81 @@ def criar_embed_sucesso(titulo: str, descricao: str) -> discord.Embed:
         description=descricao,
         color=Cores.SUCESSO
     )
+
+
+ARQUIVO_BOT_OWNERS = Path(__file__).resolve().parent.parent / "data" / "bot_owners.json"
+
+
+def carregar_bot_owners() -> list[int]:
+    """Retorna a lista deduplicada de IDs extras autorizados como Owner do bot."""
+    dados = carregar_json_seguro(ARQUIVO_BOT_OWNERS, {"owners": []})
+    brutos = dados.get("owners", [])
+    if not isinstance(brutos, list):
+        return []
+    ids: list[int] = []
+    for item in brutos:
+        try:
+            uid = int(item)
+        except (TypeError, ValueError):
+            continue
+        if uid > 0 and uid not in ids:
+            ids.append(uid)
+    return ids
+
+
+def salvar_bot_owners(owners: list[int]) -> list[int]:
+    """Persiste a lista deduplicada de IDs extras de Owner do bot."""
+    ids_limpos: list[int] = []
+    for item in owners:
+        try:
+            uid = int(item)
+        except (TypeError, ValueError):
+            continue
+        if uid > 0 and uid not in ids_limpos:
+            ids_limpos.append(uid)
+    salvar_json_seguro(ARQUIVO_BOT_OWNERS, {"owners": ids_limpos})
+    return ids_limpos
+
+
+async def obter_app_owner_ids(bot) -> list[int]:
+    """Obtém os IDs dos donos da aplicação no Discord Developer Portal."""
+    ids: list[int] = []
+    if getattr(bot, "owner_id", None):
+        ids.append(int(bot.owner_id))
+    if getattr(bot, "owner_ids", None):
+        for uid in bot.owner_ids:
+            uid_int = int(uid)
+            if uid_int not in ids:
+                ids.append(uid_int)
+    if ids:
+        return ids
+
+    try:
+        app_info = await bot.application_info()
+    except Exception:
+        return ids
+
+    if getattr(app_info, "team", None) and getattr(app_info.team, "members", None):
+        for membro in app_info.team.members:
+            if membro.id not in ids:
+                ids.append(membro.id)
+    elif getattr(app_info, "owner", None):
+        ids.append(app_info.owner.id)
+    return ids
+
+
+async def eh_dono_principal_bot(bot, user: discord.abc.User) -> bool:
+    """Verifica se o usuário é dono no Developer Portal ou está em BOT_OWNER_IDS."""
+    if user.id in BOT_OWNER_IDS:
+        return True
+    try:
+        return bool(await bot.is_owner(user))
+    except Exception:
+        return False
+
+
+async def eh_owner_bot(bot, user: discord.abc.User) -> bool:
+    """Verifica se o usuário tem permissão de Owner do bot (principal ou lista /bot_owner)."""
+    if await eh_dono_principal_bot(bot, user):
+        return True
+    return user.id in carregar_bot_owners()
