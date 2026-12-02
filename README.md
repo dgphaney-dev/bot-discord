@@ -102,7 +102,7 @@ Bot completo para Discord em Python, desenvolvido com arquitetura modular de **C
 │   ├── influencer.py      # Painel Seja Influencer V2 configurável (/influencer_configurar)
 │   ├── insta.py           # Feed estilo Instagram com curtidas, comentários e remoção
 │   ├── j2c.py             # Salas de voz temporárias Join to Create (/j2c_configurar, /call)
-│   ├── logs.py            # Auditoria e logs automáticos de eventos (/setlogs, /logs_config)
+│   ├── logs.py            # Auditoria multi-canal, criação automática e plantão (/criar_logs, /setlogs, /logs_config, /plantao)
 │   ├── migracao.py        # Sistema de migração de equipe V2 com formulário (/migracao_configurar)
 │   ├── moderacao.py       # Punições (/ban, /kick, /mute via Timeout oficial)
 │   ├── notificacoes.py    # Painel V2 com botão toggle de cargo de notificações (/notificacoes_configurar)

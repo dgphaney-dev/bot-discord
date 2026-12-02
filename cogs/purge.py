@@ -60,6 +60,20 @@ class Limpar(commands.Cog):
             embed.timestamp = discord.utils.utcnow()
             await responder_interacao(interaction, embed=embed, ephemeral=True)
 
+            cog_logs = self.bot.get_cog("Logs")
+            if cog_logs and hasattr(cog_logs, "enviar_log"):
+                embed_log = discord.Embed(
+                    title="🧹 Limpeza de Chat (/clear)",
+                    description=(
+                        f"• **Canal:** {interaction.channel.mention}\n"
+                        f"• **Mensagens Apagadas:** `{total_apagadas}`\n"
+                        f"• **Moderador:** {interaction.user.mention}"
+                    ),
+                    color=Cores.AVISO,
+                )
+                embed_log.timestamp = discord.utils.utcnow()
+                await cog_logs.enviar_log(interaction.guild, embed_log, categoria="mod")
+
         except discord.Forbidden:
             await responder_interacao(
                 interaction,

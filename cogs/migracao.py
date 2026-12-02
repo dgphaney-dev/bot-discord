@@ -930,6 +930,16 @@ class Migracao(commands.Cog):
                 except discord.HTTPException:
                     pass
 
+        cog_logs = self.bot.get_cog("Logs")
+        if cog_logs and hasattr(cog_logs, "registrar_atendimento_plantao"):
+            await cog_logs.registrar_atendimento_plantao(
+                guild,
+                interaction.user,
+                "Migração",
+                f"{acao.title()} #{numero:04d}",
+                f"Candidato: <@{autor_id}>",
+            )
+
         async with self._lock:
             self.estado["tickets"].pop(str(canal.id), None)
             if acao == "aprovar":

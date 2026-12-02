@@ -67,7 +67,7 @@ class Canais(commands.Cog):
                     color=Cores.AVISO
                 )
                 embed_log.timestamp = discord.utils.utcnow()
-                await cog_logs.enviar_log(interaction.guild, embed_log)
+                await cog_logs.enviar_log(interaction.guild, embed_log, categoria="mod")
 
         except discord.Forbidden:
             await responder_interacao(
@@ -127,7 +127,7 @@ class Canais(commands.Cog):
                     color=Cores.SUCESSO
                 )
                 embed_log.timestamp = discord.utils.utcnow()
-                await cog_logs.enviar_log(interaction.guild, embed_log)
+                await cog_logs.enviar_log(interaction.guild, embed_log, categoria="mod")
 
         except discord.Forbidden:
             await responder_interacao(
@@ -173,6 +173,16 @@ class Canais(commands.Cog):
             embed.set_footer(text=f"Definido por {interaction.user.display_name}", icon_url=interaction.user.display_avatar.url)
             embed.timestamp = discord.utils.utcnow()
             await responder_interacao(interaction, embed=embed, auto_delete=TEMPO_DELETE_SUCESSO)
+
+            cog_logs = self.bot.get_cog("Logs")
+            if cog_logs and hasattr(cog_logs, "enviar_log"):
+                embed_log = discord.Embed(
+                    title="⏱️ Modo Lento Alterado",
+                    description=f"O modo lento de {canal_alvo.mention} foi {status_txt} por {interaction.user.mention}.",
+                    color=Cores.INFO,
+                )
+                embed_log.timestamp = discord.utils.utcnow()
+                await cog_logs.enviar_log(interaction.guild, embed_log, categoria="mod")
         except Exception as e:
             await responder_interacao(
                 interaction,

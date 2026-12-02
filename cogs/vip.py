@@ -1202,7 +1202,7 @@ class VIP(commands.Cog):
                         color=Cores.AVISO,
                     )
                     try:
-                        await cog_logs.enviar_log(guild, emb_log)
+                        await cog_logs.enviar_log(guild, emb_log, categoria="operacoes")
                     except Exception:
                         pass
 
@@ -1410,7 +1410,7 @@ class VIP(commands.Cog):
                 color=Cores.AVISO,
             )
             try:
-                await cog_logs.enviar_log(interaction.guild, emb)
+                await cog_logs.enviar_log(interaction.guild, emb, categoria="operacoes")
             except Exception:
                 pass
 

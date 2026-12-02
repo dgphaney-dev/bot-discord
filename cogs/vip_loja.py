@@ -2162,6 +2162,16 @@ class VipLoja(commands.Cog):
                 except discord.HTTPException:
                     pass
 
+        cog_logs = self.bot.get_cog("Logs")
+        if cog_logs and hasattr(cog_logs, "registrar_atendimento_plantao"):
+            await cog_logs.registrar_atendimento_plantao(
+                guild,
+                interaction.user,
+                "Loja VIP",
+                f"Venda #{numero:04d} Aprovada",
+                f"Comprador: <@{autor_id}> • Plano: {plano['nome']}",
+            )
+
         async with self._lock:
             self.estado["carrinhos"].pop(str(canal.id), None)
             g_key = str(guild.id)

@@ -155,7 +155,7 @@ class AntiRaid(commands.Cog):
         if cog_logs:
             embed = discord.Embed(title=titulo, description=descricao, color=cor)
             embed.timestamp = discord.utils.utcnow()
-            await cog_logs.enviar_log(guild, embed)
+            await cog_logs.enviar_log(guild, embed, categoria="operacoes")
 
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member):

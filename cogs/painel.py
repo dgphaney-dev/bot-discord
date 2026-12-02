@@ -33,7 +33,7 @@ def _criar_embed_inicio(interaction: discord.Interaction) -> discord.Embed:
             "• 🔒 **Canais:** `/lock`, `/unlock` e `/slowmode`\n"
             "• 🎟️ **Suporte & Tickets:** `/suporte_configurar`, `/suporte_painel`, `/painelticket`\n"
             "• 👋 **Boas-Vindas:** `/setwelcome` e `/setautorole`\n"
-            "• 📋 **Auditoria:** Canal de logs (`/setlogs`)\n"
+            "• 📋 **Auditoria:** Logs completos e plantão (`/criar_logs`, `/setlogs`, `/plantao`)\n"
             "• 🛡️ **Permissões & AutoMod:** `/staff`, `/automod`"
         ),
         inline=False,
@@ -280,12 +280,14 @@ def _construir_embed_categoria(opcao: str, interaction: discord.Interaction) -> 
 
     elif opcao == "logs":
         embed_resposta = discord.Embed(
-            title="📋  AUDITORIA & LOGS DE STAFF",
-            description="Monitore ações administrativas e eventos do servidor em tempo real.\n──────────────────────────────────────────────",
+            title="📋  AUDITORIA, LOGS & PLANTÃO DA STAFF",
+            description="Monitore eventos e ações administrativas em 12 canais organizados.\n──────────────────────────────────────────────",
             color=Cores.INFO,
         )
-        embed_resposta.add_field(name="📋  Canal de Logs", value="`/setlogs canal:#logs`", inline=False)
-        embed_resposta.add_field(name="⚙️  Filtrar Eventos Automáticos", value="`/logs_config` — Liga/desliga logs de membros, canais, cargos, bans e voz", inline=False)
+        embed_resposta.add_field(name="🏗️  Criar Estrutura de Logs", value="`/criar_logs` — Cria a categoria de moderação e os 12 canais de log já configurados", inline=False)
+        embed_resposta.add_field(name="📋  Canal Manual", value="`/setlogs canal:#logs tipo:...`", inline=False)
+        embed_resposta.add_field(name="⚙️  Filtrar Eventos Automáticos", value="`/logs_config` — Liga/desliga logs de membros, canais, cargos, bans/mutes, voz e msgs", inline=False)
+        embed_resposta.add_field(name="🩺  Plantão da Staff", value="`/plantao` — Inicia/encerra turno com registro e ranking em `#logs-plantão`", inline=False)
         embed_resposta.set_footer(text="Permissão necessária: Logs, Gerenciar Servidor ou Staff")
 
     elif opcao == "info":
@@ -543,7 +545,7 @@ class MenuPainelAdmin(_MenuCategoriaBase):
             discord.SelectOption(label="Permissões por Cargos (/staff)", description="Configurar cargos para cada comando/módulo", emoji="🛡️", value="permissoes"),
             discord.SelectOption(label="Anti-Raid & Anti-Nuke (/antiraid)", description="Proteção contra raids, bots e exclusões em massa", emoji="☢️", value="antiraid"),
             discord.SelectOption(label="Administração Avançada (/nuke, /lockserver)", description="Nuke, hackban, softban, cargo em massa e calls", emoji="⚡", value="admin"),
-            discord.SelectOption(label="Auditoria & Logs (/setlogs)", description="Canal oficial para registros da Staff", emoji="📋", value="logs"),
+            discord.SelectOption(label="Auditoria, Logs & Plantão (/criar_logs)", description="Cria os 12 canais de log, filtros e /plantao", emoji="📋", value="logs"),
             discord.SelectOption(label="Aparência do Bot (Owner)", description="Avatar, banner, nome e /bot_owner (Apenas Owners)", emoji="👑", value="customizacao"),
         ]
         super().__init__(

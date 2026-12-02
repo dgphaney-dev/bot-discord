@@ -905,6 +905,16 @@ class Influencer(commands.Cog):
                 except discord.HTTPException:
                     pass
 
+        cog_logs = self.bot.get_cog("Logs")
+        if cog_logs and hasattr(cog_logs, "registrar_atendimento_plantao"):
+            await cog_logs.registrar_atendimento_plantao(
+                guild,
+                interaction.user,
+                "Seja Influencer",
+                f"{acao.title()} #{numero:04d}",
+                f"Criador(a): <@{autor_id}> • Plataforma: {plataforma[:60]}",
+            )
+
         async with self._lock:
             self.estado["tickets"].pop(str(canal.id), None)
             if acao == "aprovar":

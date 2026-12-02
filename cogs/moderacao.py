@@ -71,12 +71,22 @@ class Moderacao(commands.Cog):
 
         salvar_mod_imagens(self.imagens_mods)
 
-    async def _registrar_log(self, guild: discord.Guild, titulo: str, descricao: str, cor: discord.Color):
+    async def _registrar_log(
+        self,
+        guild: discord.Guild,
+        titulo: str,
+        descricao: str,
+        cor: discord.Color,
+        categoria: Optional[str] = None,
+        alvo_recente: Optional[tuple[str, int]] = None,
+    ):
         cog_logs = self.bot.get_cog("Logs")
         if cog_logs:
+            if alvo_recente and hasattr(cog_logs, "marcar_acao_recente"):
+                cog_logs.marcar_acao_recente(alvo_recente[0], guild.id, alvo_recente[1])
             embed_log = discord.Embed(title=titulo, description=descricao, color=cor)
             embed_log.timestamp = discord.utils.utcnow()
-            await cog_logs.enviar_log(guild, embed_log)
+            await cog_logs.enviar_log(guild, embed_log, categoria=categoria)
 
     def _validar_alvo_hierarquia(self, interaction: discord.Interaction, membro: discord.Member, acao_nome: str) -> str | None:
         """Valida regras padrão de hierarquia e retorna mensagem de erro ou None."""
@@ -202,6 +212,8 @@ class Moderacao(commands.Cog):
             "🔇 Membro Silenciado (Timeout)",
             f"{membro.mention} foi silenciado por {interaction.user.mention} durante **{tempo_formatado}**.\n**Motivo:** {motivo}",
             Cores.MODERACAO,
+            categoria="mutes",
+            alvo_recente=("mute", membro.id),
         )
 
     # ========================================================
@@ -276,6 +288,8 @@ class Moderacao(commands.Cog):
                 "🔊 Membro Desmutado",
                 f"O silenciamento de {membro.mention} foi removido por {interaction.user.mention}.",
                 Cores.SUCESSO,
+                categoria="mutes",
+                alvo_recente=("mute", membro.id),
             )
         except discord.Forbidden:
             await responder_interacao(
@@ -372,6 +386,8 @@ class Moderacao(commands.Cog):
                 "🔨 Membro Banido",
                 f"{membro.mention} (`{membro.id}`) foi banido por {interaction.user.mention}.\n**Motivo:** {motivo}",
                 Cores.ERRO,
+                categoria="banimentos",
+                alvo_recente=("ban", membro.id),
             )
         except discord.Forbidden:
             await responder_interacao(
@@ -469,6 +485,8 @@ class Moderacao(commands.Cog):
                 "🕊️ Membro Desbanido",
                 f"{usuario.mention} (`{usuario.id}`) foi desbanido por {interaction.user.mention}.\n**Motivo:** {motivo}",
                 Cores.SUCESSO,
+                categoria="banimentos",
+                alvo_recente=("unban", usuario.id),
             )
         except discord.Forbidden:
             await responder_interacao(
@@ -562,6 +580,7 @@ class Moderacao(commands.Cog):
                 "👢 Membro Expulso",
                 f"{membro.mention} (`{membro.id}`) foi expulso por {interaction.user.mention}.\n**Motivo:** {motivo}",
                 Cores.AVISO,
+                categoria="mod",
             )
         except discord.Forbidden:
             await responder_interacao(

@@ -965,6 +965,16 @@ class Verificacao(commands.Cog):
         except discord.HTTPException:
             pass
 
+        cog_logs = self.bot.get_cog("Logs")
+        if cog_logs and hasattr(cog_logs, "registrar_atendimento_plantao"):
+            await cog_logs.registrar_atendimento_plantao(
+                guild,
+                verificador,
+                "Verificação",
+                "Aprovada" if aprovado else "Recusada",
+                f"Membro: <@{autor_id}>",
+            )
+
     async def _aprovar_verificacao(
         self,
         interaction: discord.Interaction,

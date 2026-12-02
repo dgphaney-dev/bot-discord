@@ -97,12 +97,22 @@ class Admin(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    async def _log(self, guild: discord.Guild, titulo: str, descricao: str, cor: discord.Color):
+    async def _log(
+        self,
+        guild: discord.Guild,
+        titulo: str,
+        descricao: str,
+        cor: discord.Color,
+        categoria: Optional[str] = None,
+        alvo_recente: Optional[tuple[str, int]] = None,
+    ):
         cog_logs = self.bot.get_cog("Logs")
         if cog_logs:
+            if alvo_recente and hasattr(cog_logs, "marcar_acao_recente"):
+                cog_logs.marcar_acao_recente(alvo_recente[0], guild.id, alvo_recente[1])
             embed = discord.Embed(title=titulo, description=descricao, color=cor)
             embed.timestamp = discord.utils.utcnow()
-            await cog_logs.enviar_log(guild, embed)
+            await cog_logs.enviar_log(guild, embed, categoria=categoria)
 
     # ========================================================
     # /nuke (Recriar canal zerando histórico)
@@ -218,6 +228,8 @@ class Admin(commands.Cog):
                 "🔨 Banimento por ID (Hackban)",
                 f"**{usuario.name}** (`{uid}`) foi banido por {interaction.user.mention}.\n**Motivo:** {motivo}",
                 Cores.ERRO,
+                categoria="banimentos",
+                alvo_recente=("ban", uid),
             )
         except discord.Forbidden:
             await responder_interacao(interaction, "❌ O bot não possui permissão para banir este usuário.", ephemeral=True)
@@ -291,6 +303,8 @@ class Admin(commands.Cog):
                 "🧹 Softban Executado",
                 f"{membro.mention} (`{membro.id}`) sofreu softban ({dias}d de msgs apagadas) por {interaction.user.mention}.\n**Motivo:** {motivo}",
                 Cores.AVISO,
+                categoria="banimentos",
+                alvo_recente=("ban", membro.id),
             )
         except discord.Forbidden:
             await responder_interacao(interaction, "❌ O bot não tem permissão para banir/desbanir este membro.", ephemeral=True)
@@ -356,6 +370,7 @@ class Admin(commands.Cog):
             "🚨 Lockdown Ativado",
             f"{interaction.user.mention} trancou **{len(canais_trancados)} canais** do servidor.\n**Motivo:** {motivo}",
             Cores.ERRO,
+            categoria="operacoes",
         )
 
     @app_commands.command(
@@ -409,6 +424,7 @@ class Admin(commands.Cog):
             "🔓 Lockdown Encerrado",
             f"{interaction.user.mention} liberou **{restaurados} canais** restaurando as permissões anteriores.",
             Cores.SUCESSO,
+            categoria="operacoes",
         )
 
     # ========================================================
@@ -496,6 +512,7 @@ class Admin(commands.Cog):
             "🏷️ Cargo em Massa Executado",
             f"{interaction.user.mention} aplicou `{acao}` em {cargo.mention} ({filtro}): **{sucesso}** sucesso(s), **{falhas}** falha(s).",
             Cores.INFO,
+            categoria="operacoes",
         )
 
     # ========================================================
@@ -548,6 +565,13 @@ class Admin(commands.Cog):
             ),
             ephemeral=True,
         )
+        await self._log(
+            interaction.guild,
+            "🔊 Movimentação em Call (/mover_call)",
+            f"{interaction.user.mention} moveu **{movidos}/{len(membros)}** membro(s) de {origem.mention} para {destino.mention}.",
+            Cores.INFO,
+            categoria="call",
+        )
 
     @app_commands.command(
         name="desconectar_call",
@@ -584,6 +608,13 @@ class Admin(commands.Cog):
             ),
             ephemeral=True,
         )
+        await self._log(
+            interaction.guild,
+            "🔇 Call Esvaziada (/desconectar_call)",
+            f"{interaction.user.mention} desconectou **{desconectados}/{len(membros)}** membro(s) de {canal.mention}.",
+            Cores.AVISO,
+            categoria="call",
+        )
 
     # ========================================================
     # /say (Enviar mensagem oficial pelo bot)
@@ -607,6 +638,13 @@ class Admin(commands.Cog):
         try:
             await canal_alvo.send(content=mensagem[:2000])
             await responder_interacao(interaction, f"✅ Mensagem enviada em {canal_alvo.mention}.", ephemeral=True)
+            await self._log(
+                interaction.guild,
+                "📢 Mensagem Oficial (/say)",
+                f"{interaction.user.mention} enviou uma mensagem pelo bot em {canal_alvo.mention}.",
+                Cores.INFO,
+                categoria="operacoes",
+            )
         except discord.Forbidden:
             await responder_interacao(interaction, f"❌ Sem permissão para enviar mensagens em {canal_alvo.mention}.", ephemeral=True)
 

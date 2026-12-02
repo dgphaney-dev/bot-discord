@@ -1566,6 +1566,15 @@ class Tickets(commands.Cog):
                             ephemeral=True,
                         )
                 await canal.send(f"🙋 {interaction.user.mention} assumiu seu atendimento e responderá em instantes!")
+                cog_logs = self.bot.get_cog("Logs")
+                if cog_logs and hasattr(cog_logs, "registrar_atendimento_plantao"):
+                    await cog_logs.registrar_atendimento_plantao(
+                        guild,
+                        interaction.user,
+                        "Tickets",
+                        "Assumiu Ticket",
+                        f"Canal {canal.mention}",
+                    )
                 return
 
             if custom_id == "suporte_ticket_add":

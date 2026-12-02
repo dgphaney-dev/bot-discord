@@ -235,7 +235,17 @@ class JoinToCreate(commands.Cog):
                 gdata["salas_ativas"].pop(str(before.channel.id), None)
                 salvar_j2c(self.dados)
                 try:
+                    nome_sala_antiga = before.channel.name
                     await before.channel.delete(reason="Sala temporária Join to Create vazia")
+                    cog_logs = self.bot.get_cog("Logs")
+                    if cog_logs and hasattr(cog_logs, "enviar_log"):
+                        embed_j2c_del = discord.Embed(
+                            title="🗑️ Call Temporária Encerrada (J2C)",
+                            description=f"A sala `{nome_sala_antiga}` foi removida por ficar vazia.",
+                            color=Cores.AVISO,
+                        )
+                        embed_j2c_del.timestamp = discord.utils.utcnow()
+                        await cog_logs.enviar_log(guild, embed_j2c_del, categoria="call")
                 except Exception:
                     pass
 
@@ -258,6 +268,15 @@ class JoinToCreate(commands.Cog):
                 salvar_j2c(self.dados)
 
                 await member.move_to(nova_sala, reason="Movido para sala temporária")
+                cog_logs = self.bot.get_cog("Logs")
+                if cog_logs and hasattr(cog_logs, "enviar_log"):
+                    embed_j2c = discord.Embed(
+                        title="🎧 Call Temporária Criada (J2C)",
+                        description=f"{member.mention} criou e entrou na call {nova_sala.mention}.",
+                        color=Cores.INFO,
+                    )
+                    embed_j2c.timestamp = discord.utils.utcnow()
+                    await cog_logs.enviar_log(guild, embed_j2c, categoria="call")
                 try:
                     await nova_sala.send(
                         content=member.mention,

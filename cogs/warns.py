@@ -119,7 +119,7 @@ class Warns(commands.Cog):
                 color=Cores.AVISO
             )
             embed_log.timestamp = discord.utils.utcnow()
-            await cog_logs.enviar_log(interaction.guild, embed_log)
+            await cog_logs.enviar_log(interaction.guild, embed_log, categoria="mod")
 
     @app_commands.command(
         name="warns",
@@ -208,6 +208,16 @@ class Warns(commands.Cog):
         )
         await responder_interacao(interaction, embed=embed, auto_delete=TEMPO_DELETE_SUCESSO)
 
+        cog_logs = self.bot.get_cog("Logs")
+        if cog_logs and hasattr(cog_logs, "enviar_log"):
+            embed_log = discord.Embed(
+                title="🗑️ Advertência Removida (Unwarn)",
+                description=f"A advertência #{removida['id']} de {membro.mention} foi removida por {interaction.user.mention}.",
+                color=Cores.SUCESSO,
+            )
+            embed_log.timestamp = discord.utils.utcnow()
+            await cog_logs.enviar_log(interaction.guild, embed_log, categoria="mod")
+
     @app_commands.command(
         name="limpar_warns",
         description="Limpa todo o histórico de advertências de um membro."
@@ -240,6 +250,16 @@ class Warns(commands.Cog):
             color=Cores.SUCESSO,
         )
         await responder_interacao(interaction, embed=embed, auto_delete=TEMPO_DELETE_SUCESSO)
+
+        cog_logs = self.bot.get_cog("Logs")
+        if cog_logs and hasattr(cog_logs, "enviar_log"):
+            embed_log = discord.Embed(
+                title="🧹 Ficha Limpa (Warns)",
+                description=f"Todas as **{qtd} advertência(s)** de {membro.mention} foram apagadas por {interaction.user.mention}.",
+                color=Cores.SUCESSO,
+            )
+            embed_log.timestamp = discord.utils.utcnow()
+            await cog_logs.enviar_log(interaction.guild, embed_log, categoria="mod")
 
 
 async def setup(bot):
