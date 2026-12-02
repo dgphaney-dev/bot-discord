@@ -39,7 +39,7 @@ def _criar_embed_inicio(interaction: discord.Interaction) -> discord.Embed:
         inline=False,
     )
     embed.add_field(
-        name="✨  Administração Avançada, VIP & Utilidades",
+        name="✨  Administração Avançada, VIP & IA",
         value=(
             "• ⚡ **Admin:** `/nuke`, `/ban_id`, `/softban`, `/lockserver`, `/unlockserver`\n"
             "• 👥 **Gestão em Massa:** `/cargo_todos`, `/mover_call`, `/desconectar_call`, `/say`\n"
@@ -48,12 +48,19 @@ def _criar_embed_inicio(interaction: discord.Interaction) -> discord.Embed:
             "• 💎 **VIP:** `/vip`, `/painelvip`, `/setvip` e `/removervip`\n"
             "• 🤖 **IA Gemini:** `/ia`, `/personagem`, `/limparconversa`\n"
             "• 🎉 **Sorteios & J2C:** `/sorteio`, `/j2c_configurar`, `/call`\n"
-            "• 📊 **Utilidades:** `/enquete`, `/anuncio` e `/lembrete`\n"
+            "• 📊 **Utilidades:** `/enquete`, `/anuncio` e `/lembrete`"
+        ),
+        inline=False,
+    )
+    embed.add_field(
+        name="🎨  Painéis V2 & Comunidade",
+        value=(
             "• 📸 **Instagram:** `/insta` e `/insta_configurar`\n"
             "• ☑️ **Verificação:** `/verificacao_configurar` e `/verificacao_painel`\n"
             "• ✈️ **Migração:** `/migracao_configurar` e `/migracao_painel`\n"
             "• 🛡️ **Seja Staff:** `/sejastaff_configurar` e `/sejastaff_painel`\n"
-            "• 🔔 **Notificações:** `/notificacoes_configurar` e `/notificacoes_painel`"
+            "• 🔔 **Notificações:** `/notificacoes_configurar` e `/notificacoes_painel`\n"
+            "• 👑 **Seja Influencer:** `/influencer_configurar` e `/influencer_painel`"
         ),
         inline=False,
     )
@@ -454,6 +461,23 @@ def _construir_embed_categoria(opcao: str, interaction: discord.Interaction) -> 
         )
         embed_resposta.set_footer(text="Permissão necessária: Gerenciar Servidor ou Cargo de Staff")
 
+    elif opcao == "influencer":
+        embed_resposta = discord.Embed(
+            title="👑  SISTEMA SEJA INFLUENCER V2",
+            description="Painel configurável com requisitos, benefícios, banner, contato e candidatura opcional.\n──────────────────────────────────────────────",
+            color=0xFF00D4,
+        )
+        embed_resposta.add_field(
+            name="⚙️  Configurar & Publicar",
+            value=(
+                "```fix\n/influencer_configurar\n```\n"
+                "• Personalize **requisitos, benefícios, banner, cor, contato (@responsável)** e o **botão de candidatura (ON/OFF)**\n"
+                "• `/influencer_painel` — Publica o painel visual V2 no canal escolhido"
+            ),
+            inline=False,
+        )
+        embed_resposta.set_footer(text="Permissão necessária: Gerenciar Servidor ou Cargo de Staff")
+
     if embed_resposta and interaction.guild and interaction.guild.icon:
         embed_resposta.set_thumbnail(url=interaction.guild.icon.url)
     return embed_resposta
@@ -502,6 +526,7 @@ class MenuPainelComunidade(_MenuCategoriaBase):
             discord.SelectOption(label="Migração de Equipe (/migracao_configurar)", description="Painel e formulário para recrutamento/migração de staff", emoji="✈️", value="migracao"),
             discord.SelectOption(label="Seja Staff (/sejastaff_configurar)", description="Painel de recrutamento com áreas, formulário e aprovação", emoji="🛡️", value="seja_staff"),
             discord.SelectOption(label="Notificações (/notificacoes_configurar)", description="Botão toggle para ganhar ou remover cargo de notificações", emoji="🔔", value="notificacoes"),
+            discord.SelectOption(label="Seja Influencer (/influencer_configurar)", description="Requisitos, benefícios, banner, contato e candidatura opcional", emoji="👑", value="influencer"),
             discord.SelectOption(label="Instagram do Servidor (/insta)", description="Feed estilo Instagram com fotos, curtidas e comentários", emoji="📸", value="insta"),
             discord.SelectOption(label="Sistema VIP (/vip)", description="Painel exclusivo e vantagens VIP", emoji="💎", value="vip"),
             discord.SelectOption(label="Inteligência Artificial (/ia)", description="Conversar com a IA com respostas curtas", emoji="🤖", value="ia"),

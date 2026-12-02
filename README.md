@@ -74,6 +74,9 @@ Bot completo para Discord em Python, desenvolvido com arquitetura modular de **C
 - **Cargo de Notificações V2 (`/notificacoes_configurar`, `/notificacoes_painel`):**
   - Painel visual personalizável com botão único (`Ativar notificações`) para pegar ou remover automaticamente o cargo de notificações do servidor.
 
+- **Seja Influencer V2 (`/influencer_configurar`, `/influencer_painel`):**
+  - Painel configurável de requisitos, benefícios, banner e contato responsável, com modo opcional de formulário/ticket de candidatura.
+
 ---
 
 ## Estrutura do Projeto
@@ -89,6 +92,7 @@ Bot completo para Discord em Python, desenvolvido com arquitetura modular de **C
 │   ├── chat_ia.py         # Conversação inteligente com Google Gemini (/ia, /personagem)
 │   ├── custom_bot.py      # Customização de avatar, banner e nome do bot
 │   ├── info.py            # Informações detalhadas de perfil, badges e servidor
+│   ├── influencer.py      # Painel Seja Influencer V2 configurável (/influencer_configurar)
 │   ├── insta.py           # Feed estilo Instagram com curtidas, comentários e remoção
 │   ├── j2c.py             # Salas de voz temporárias Join to Create (/j2c_configurar, /call)
 │   ├── logs.py            # Auditoria e logs automáticos de eventos (/setlogs, /logs_config)
