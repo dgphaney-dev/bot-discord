@@ -1024,13 +1024,22 @@ class VIP(commands.Cog):
                     except Exception:
                         membro = None
 
-                    # 1. Remover cargos base VIP
+                    # 1. Remover cargos base VIP e cargo de plano da loja (se houver)
                     if membro:
                         for nivel in ["prata", "gold", "diamante"]:
                             cargo_base = discord.utils.get(guild.roles, name=VIP_CARGOS[nivel])
                             if cargo_base and cargo_base in membro.roles:
                                 try:
                                     await membro.remove_roles(cargo_base, reason="VIP expirado")
+                                except Exception:
+                                    pass
+
+                        cargo_plano_id = udata.get("cargo_plano_id")
+                        if cargo_plano_id:
+                            cargo_plano = guild.get_role(cargo_plano_id)
+                            if cargo_plano and cargo_plano in membro.roles:
+                                try:
+                                    await membro.remove_roles(cargo_plano, reason="VIP da loja expirado")
                                 except Exception:
                                     pass
 
@@ -1098,6 +1107,13 @@ class VIP(commands.Cog):
             nome_esperado = VIP_CARGOS[nivel].lower()
             if nome_esperado in nomes_cargos_membro:
                 return nivel
+
+        dados_user = self.dados_vips.get(str(membro.guild.id), {}).get(str(membro.id), {})
+        nivel_eq = (dados_user.get("nivel_equivalente") or "").lower()
+        cargo_plano_id = dados_user.get("cargo_plano_id")
+        if nivel_eq in VIP_CARGOS and cargo_plano_id:
+            if any(r.id == cargo_plano_id for r in membro.roles):
+                return nivel_eq
         return None
 
     async def obter_ou_criar_cargo_vip(self, guild: discord.Guild, nivel: str) -> discord.Role:
@@ -1146,7 +1162,7 @@ class VIP(commands.Cog):
         embed.set_author(name=f"Assinatura VIP • {interaction.user.display_name}", icon_url=interaction.user.display_avatar.url)
 
         if nivel_atual:
-            nome_vip = VIP_CARGOS[nivel_atual]
+            nome_vip = dados_user.get("plano_nome") or VIP_CARGOS[nivel_atual]
             limite_amigos = VIP_LIMITES_AMIGOS.get(nivel_atual, 1)
 
             embed.add_field(

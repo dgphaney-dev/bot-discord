@@ -80,6 +80,9 @@ Bot completo para Discord em Python, desenvolvido com arquitetura modular de **C
 - **Seja Booster V2 (`/booster_configurar`, `/booster_painel`):**
   - Painel configurável de vantagens Booster com agradecimento automático de impulsos, entrega/remoção de cargo bônus e cargo personalizado opcional.
 
+- **Loja VIP Configurável V2 (`/viploja_configurar`, `/viploja_painel`, `/viploja_banner`):**
+  - Vitrine multi-cards personalizável conforme os cargos do servidor (preço, duração, cor, vantagens, banner por plano e PIX/link de pagamento) com entrega automática e expiração integrada ao `/vip`.
+
 ---
 
 ## Estrutura do Projeto
@@ -113,6 +116,7 @@ Bot completo para Discord em Python, desenvolvido com arquitetura modular de **C
 │   ├── utilidades.py      # Enquetes ao vivo (/enquete), anúncios (/anuncio) e lembretes (/lembrete)
 │   ├── verificacao.py     # Sistema de verificação V2 com escolha de verificador (/verificacao_configurar)
 │   ├── vip.py             # Sistema VIP completo com cargos, calls e validade
+│   ├── vip_loja.py        # Loja VIP V2 configurável com planos, banners, PIX e entrega automática (/viploja_configurar)
 │   ├── warns.py           # Sistema de advertências e histórico
 │   └── welcome.py         # Boas-vindas e auto-role
 │

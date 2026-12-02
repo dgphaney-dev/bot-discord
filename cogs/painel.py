@@ -61,7 +61,8 @@ def _criar_embed_inicio(interaction: discord.Interaction) -> discord.Embed:
             "• 🛡️ **Seja Staff:** `/sejastaff_configurar` e `/sejastaff_painel`\n"
             "• 🔔 **Notificações:** `/notificacoes_configurar` e `/notificacoes_painel`\n"
             "• 👑 **Seja Influencer:** `/influencer_configurar` e `/influencer_painel`\n"
-            "• 💎 **Seja Booster:** `/booster_configurar` e `/booster_painel`"
+            "• 💎 **Seja Booster:** `/booster_configurar` e `/booster_painel`\n"
+            "• 🛒 **Loja VIP:** `/viploja_configurar`, `/viploja_painel` e `/viploja_banner`"
         ),
         inline=False,
     )
@@ -496,6 +497,25 @@ def _construir_embed_categoria(opcao: str, interaction: discord.Interaction) -> 
         )
         embed_resposta.set_footer(text="Permissão necessária: Gerenciar Servidor ou Cargo de Staff")
 
+    elif opcao == "vip_loja":
+        embed_resposta = discord.Embed(
+            title="🛒  LOJA VIP CONFIGURÁVEL V2",
+            description="Vitrine multi-planos totalmente configurável com entrega automática de cargos e PIX.\n──────────────────────────────────────────────",
+            color=0xFF00D4,
+        )
+        embed_resposta.add_field(
+            name="⚙️  Configurar Planos & Vitrine",
+            value=(
+                "```fix\n/viploja_configurar\n```\n"
+                "• Crie e personalize quantos **planos VIP** quiser (nome, cargo real do servidor, preço, dias, cor, vantagens e ordem)\n"
+                "• `/viploja_banner` — Envie imagem de banner do PC ou link para qualquer plano\n"
+                "• `/viploja_painel` — Publica a vitrine completa com seletor de compra (`Selecione o tipo de vip`)\n"
+                "• **No carrinho privado:** botão de copiar PIX, enviar comprovante e `Aprovar e Entregar` automático!"
+            ),
+            inline=False,
+        )
+        embed_resposta.set_footer(text="Permissão necessária: Gerenciar Servidor ou Cargo de VIP")
+
     if embed_resposta and interaction.guild and interaction.guild.icon:
         embed_resposta.set_thumbnail(url=interaction.guild.icon.url)
     return embed_resposta
@@ -546,6 +566,7 @@ class MenuPainelComunidade(_MenuCategoriaBase):
             discord.SelectOption(label="Notificações (/notificacoes_configurar)", description="Botão toggle para ganhar ou remover cargo de notificações", emoji="🔔", value="notificacoes"),
             discord.SelectOption(label="Seja Influencer (/influencer_configurar)", description="Requisitos, benefícios, banner, contato e candidatura opcional", emoji="👑", value="influencer"),
             discord.SelectOption(label="Seja Booster (/booster_configurar)", description="Banner, vantagens, avisos de boost e cargo extra/custom", emoji="💎", value="booster"),
+            discord.SelectOption(label="Loja VIP V2 (/viploja_configurar)", description="Planos configuráveis, banners, PIX e entrega automática de VIP", emoji="🛒", value="vip_loja"),
             discord.SelectOption(label="Instagram do Servidor (/insta)", description="Feed estilo Instagram com fotos, curtidas e comentários", emoji="📸", value="insta"),
             discord.SelectOption(label="Sistema VIP (/vip)", description="Painel exclusivo e vantagens VIP", emoji="💎", value="vip"),
             discord.SelectOption(label="Inteligência Artificial (/ia)", description="Conversar com a IA com respostas curtas", emoji="🤖", value="ia"),
