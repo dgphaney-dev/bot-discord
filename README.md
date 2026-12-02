@@ -80,8 +80,8 @@ Bot completo para Discord em Python, desenvolvido com arquitetura modular de **C
 - **Seja Booster V2 (`/booster_configurar`, `/booster_painel`):**
   - Painel configurável de vantagens Booster com agradecimento automático de impulsos, entrega/remoção de cargo bônus e cargo personalizado opcional.
 
-- **Loja VIP Configurável V2 (`/viploja_configurar`, `/viploja_painel`, `/viploja_banner`):**
-  - Vitrine multi-cards personalizável conforme os cargos do servidor (preço, duração, cor, vantagens, banner por plano e PIX/link de pagamento) com entrega automática e expiração integrada ao `/vip`.
+- **Loja VIP Configurável V2 (`/viploja_configurar`, `/viploja_painel`, `/viploja_banner`, `/vip_clear`):**
+  - Vitrine multi-cards personalizável por servidor (cargo principal, cargos extras, cargo especial p/ amigos, categoria da call, `/vip_clear`, preço, duração, cor, vantagens e banner), aba de cupons de desconto (`%` ou `R$`) e checkout com PIX Copia e Cola EMV + QR Code automático.
 
 ---
 
@@ -115,8 +115,8 @@ Bot completo para Discord em Python, desenvolvido com arquitetura modular de **C
 │   ├── tickets.py         # Central de suporte V2 configurável, tickets e feedback (/suporte_configurar)
 │   ├── utilidades.py      # Enquetes ao vivo (/enquete), anúncios (/anuncio) e lembretes (/lembrete)
 │   ├── verificacao.py     # Sistema de verificação V2 com escolha de verificador (/verificacao_configurar)
-│   ├── vip.py             # Sistema VIP completo com cargos, calls e validade
-│   ├── vip_loja.py        # Loja VIP V2 configurável com planos, banners, PIX e entrega automática (/viploja_configurar)
+│   ├── vip.py             # Sistema VIP completo com cargo pessoal, call controlável, amigos e /vip_clear
+│   ├── vip_loja.py        # Loja VIP V2 configurável, aba de cupons e PIX QR Code (/viploja_configurar)
 │   ├── warns.py           # Sistema de advertências e histórico
 │   └── welcome.py         # Boas-vindas e auto-role
 │

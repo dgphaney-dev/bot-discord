@@ -45,7 +45,7 @@ def _criar_embed_inicio(interaction: discord.Interaction) -> discord.Embed:
             "• 👥 **Gestão em Massa:** `/cargo_todos`, `/mover_call`, `/desconectar_call`, `/say`\n"
             "• 🛡️ **Segurança:** `/antiraid` (Anti-Bot, Anti-Nuke, Raid) e `/logs_config`\n"
             "• 🏷️ **Cargos & Bot:** `/cargos`, `/setcargo`, `/avatar_bot`, `/banner_bot`\n"
-            "• 💎 **VIP:** `/vip`, `/painelvip`, `/setvip` e `/removervip`\n"
+            "• 💎 **VIP:** `/vip`, `/vip_clear`, `/painelvip`, `/setvip`, `/removervip`\n"
             "• 🤖 **IA Gemini:** `/ia`, `/personagem`, `/limparconversa`\n"
             "• 🎉 **Sorteios & J2C:** `/sorteio`, `/j2c_configurar`, `/call`\n"
             "• 📊 **Utilidades:** `/enquete`, `/anuncio` e `/lembrete`"
@@ -174,9 +174,10 @@ def _construir_embed_categoria(opcao: str, interaction: discord.Interaction) -> 
             name="👑  Painel do Membro VIP",
             value=(
                 "```fix\n/vip\n```"
-                "• **Configurar Cargo:** Nome, cor hex e ícone\n"
-                "• **Configurar Call:** Call privada com limite\n"
-                "• **Amigos do VIP:** Compartilhar cargo com amigos"
+                "• **Configurar Cargo & Ícone:** Nome, cor hex e emoji badge do servidor\n"
+                "• **Criar & Gerenciar Call:** Crie sua call na categoria do plano, tranque, oculte, convide ou expulse\n"
+                "• **Amigos & Cargo Especial:** Compartilhe seu cargo pessoal ou dê cargos especiais (ex: `@First Lady`)\n"
+                "• `/vip_clear` — Limpa mensagens recentes (para planos VIP autorizados)"
             ),
             inline=False,
         )
@@ -504,13 +505,12 @@ def _construir_embed_categoria(opcao: str, interaction: discord.Interaction) -> 
             color=0xFF00D4,
         )
         embed_resposta.add_field(
-            name="⚙️  Configurar Planos & Vitrine",
+            name="⚙️  Configurar Planos, Cupons & Vitrine",
             value=(
                 "```fix\n/viploja_configurar\n```\n"
-                "• Crie e personalize quantos **planos VIP** quiser (nome, cargo real do servidor, preço, dias, cor, vantagens e ordem)\n"
-                "• `/viploja_banner` — Envie imagem de banner do PC ou link para qualquer plano\n"
-                "• `/viploja_painel` — Publica a vitrine completa com seletor de compra (`Selecione o tipo de vip`)\n"
-                "• **No carrinho privado:** botão de copiar PIX, enviar comprovante e `Aprovar e Entregar` automático!"
+                "• Personalize **planos VIP** (cargo, cargos extras, cargo p/ amigos, categoria da call, `/vip_clear`, preço, dias e cor)\n"
+                "• **🎟️ Aba de Cupons:** crie cupons `%` ou `R$`, com limite de usos, validade, mínimo e plano específico\n"
+                "• `/viploja_banner` e `/viploja_painel` — Banners por plano e vitrine com **PIX Copia e Cola + QR Code**"
             ),
             inline=False,
         )

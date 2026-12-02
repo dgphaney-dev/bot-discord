@@ -1,12 +1,13 @@
 """
 Loja VIP Configurável com Painel Components V2.
-Cada servidor configura seus próprios planos (cargo, preço, duração, cor, emoji,
-vantagens, banner), chave PIX / link de pagamento e canais de atendimento/logs.
-Ao aprovar o pagamento, entrega o cargo automaticamente e integra com /vip e expiração.
+Cada servidor configura seus próprios planos (cargo principal, cargos extras,
+cargo especial para amigos, categoria da call VIP, /vip_clear, preços, duração,
+cores, vantagens, banners), cupons de desconto personalizáveis e PIX Copia e Cola + QR Code.
 """
 
 import asyncio
 import copy
+import io
 import re
 import time
 from datetime import datetime
@@ -22,6 +23,12 @@ from utils.helpers import (
     obter_cargo_permissao,
     responder_interacao,
     tem_permissao_acao,
+)
+from utils.pix_helpers import (
+    formatar_brl,
+    gerar_pix_copia_cola,
+    gerar_qrcode_pix_bytes,
+    parse_valor_brl,
 )
 from utils.v2_helpers import (
     COR_PADRAO_V2,
@@ -50,13 +57,20 @@ def _default_planos() -> list[dict]:
             "duracao_dias": 30,
             "cor": "00E5FF",
             "cargo_id": None,
+            "cargos_extras_ids": [],
+            "cargo_amigo_id": None,
+            "limite_cargo_amigo": 3,
+            "categoria_call_id": None,
+            "limite_amigos": 5,
             "nivel_equivalente": "diamante",
+            "perm_purge": True,
+            "perm_call_mod": True,
             "vantagens": (
                 "💎 *Cargo destacado no topo do servidor*\n"
                 "💎 *Permissão de enviar fotos e links no chat geral*\n"
                 "💎 *Call privada permanente configurável no `/vip`*\n"
                 "💎 *Cargo pessoal com cor e ícone no `/vip`*\n"
-                "💎 *Compartilhe seu cargo com amigos*"
+                "💎 *Acesso ao comando `/vip_clear`*"
             ),
             "banner_url": "",
             "banner_arquivo": "",
@@ -69,7 +83,14 @@ def _default_planos() -> list[dict]:
             "duracao_dias": 30,
             "cor": "FFD000",
             "cargo_id": None,
+            "cargos_extras_ids": [],
+            "cargo_amigo_id": None,
+            "limite_cargo_amigo": 2,
+            "categoria_call_id": None,
+            "limite_amigos": 3,
             "nivel_equivalente": "gold",
+            "perm_purge": False,
+            "perm_call_mod": True,
             "vantagens": (
                 "🥇 *Cargo destacado na lateral*\n"
                 "🥇 *Permissão de imagens no chat geral*\n"
@@ -87,7 +108,14 @@ def _default_planos() -> list[dict]:
             "duracao_dias": 30,
             "cor": "C0C0C0",
             "cargo_id": None,
+            "cargos_extras_ids": [],
+            "cargo_amigo_id": None,
+            "limite_cargo_amigo": 1,
+            "categoria_call_id": None,
+            "limite_amigos": 1,
             "nivel_equivalente": "prata",
+            "perm_purge": False,
+            "perm_call_mod": False,
             "vantagens": (
                 "🥈 *Cargo VIP na lateral*\n"
                 "🥈 *Permissão de imagens no chat geral*\n"
@@ -106,18 +134,19 @@ def _default_config(guild_name: str = "Servidor") -> dict:
         "rodape": f"Todos os direitos reservados. © {guild_name}",
         "placeholder": "Selecione o tipo de vip",
         "chave_pix": "",
-        "beneficiario": "",
+        "beneficiario": guild_name[:25],
+        "cidade_pix": "SAO PAULO",
         "link_pagamento": "",
         "instrucoes_pagamento": (
-            "Faça o pagamento via **PIX** usando a chave acima e envie o comprovante "
-            "(imagem ou PDF) aqui neste canal.\n"
-            "Assim que a equipe confirmar, seu VIP será ativado automaticamente!"
+            "Escaneie o **QR Code PIX** acima ou copie o **PIX Copia e Cola**.\n"
+            "Depois envie o comprovante aqui no canal para a Staff confirmar e liberar seu VIP!"
         ),
         "categoria_id": None,
         "canal_logs_id": None,
         "canal_anuncio_id": None,
         "cargo_atendente_id": None,
         "planos": _default_planos(),
+        "cupons": {},
     }
 
 
@@ -137,8 +166,25 @@ def _formatar_duracao(dias: int) -> str:
     return "Permanente" if dias <= 0 else f"{dias} dia(s)"
 
 
+def _aplicar_cupom_no_preco(valor_orig: float, cupom: dict) -> float:
+    tipo = cupom.get("tipo", "percentual")
+    val = float(cupom.get("valor", 0))
+    if tipo == "fixo":
+        final = max(0.01, valor_orig - val)
+    else:
+        pct = min(99.0, max(1.0, val))
+        final = max(0.01, valor_orig * (1.0 - (pct / 100.0)))
+    return round(final, 2)
+
+
+def _descrever_cupom(cupom: dict) -> str:
+    if cupom.get("tipo") == "fixo":
+        return f"R$ {formatar_brl(float(cupom.get('valor', 0)))} OFF"
+    return f"{int(round(float(cupom.get('valor', 0))))}% OFF"
+
+
 # ---------------------------------------------------------------------------
-# Layouts Components V2 (Vitrine Multi-Containers + Checkout Ticket)
+# Layouts Components V2 (Vitrine Multi-Containers + Carrinho PIX QR Code)
 # ---------------------------------------------------------------------------
 
 
@@ -213,7 +259,7 @@ class VipLojaLoteLayout(ui.LayoutView):
 
 
 class CompraVipInternaLayout(ui.LayoutView):
-    """Card dentro do canal privado de compra VIP com PIX, comprovante e aprovação."""
+    """Card dentro do canal privado de compra VIP com PIX BR Code, QR Code e aprovação."""
 
     def __init__(
         self,
@@ -221,6 +267,10 @@ class CompraVipInternaLayout(ui.LayoutView):
         comprador: discord.Member | discord.User,
         plano: dict,
         cfg: dict,
+        valor_final_str: str,
+        cupom_info: Optional[str] = None,
+        brcode_pix: Optional[str] = None,
+        qr_filename: Optional[str] = None,
         cargo_mencao: Optional[str] = None,
     ):
         super().__init__(timeout=None)
@@ -235,67 +285,210 @@ class CompraVipInternaLayout(ui.LayoutView):
         link_pag = (cfg.get("link_pagamento") or "").strip()
         instrucoes = (cfg.get("instrucoes_pagamento") or "").strip()
 
-        bloco_pix = f"🔑 **Chave PIX:** `{pix}`" if pix else "🔑 **Chave PIX:** *Solicite a chave à equipe abaixo.*"
+        cupom_line = f"\n🎟️ **Cupom aplicado:** `{cupom_info}`" if cupom_info else ""
+        bloco_pix = ""
+        if brcode_pix:
+            bloco_pix = f"📲 **PIX Copia e Cola (valor já preenchido):**\n```{brcode_pix}```"
+        elif pix:
+            bloco_pix = f"🔑 **Chave PIX:** `{pix}`"
+        else:
+            bloco_pix = "🔑 **Chave PIX:** *Solicite os dados à equipe abaixo.*"
+
         if benef:
             bloco_pix += f"\n🏛️ **Beneficiário:** `{benef}`"
         if link_pag:
-            bloco_pix += f"\n🔗 **Link de Pagamento:** {link_pag}"
+            bloco_pix += f"\n🔗 **Link Checkout:** {link_pag}"
 
         equipe_line = f"\n🔔 **Equipe notificada:** {cargo_mencao}" if cargo_mencao else ""
 
         corpo = (
             f"👤 **Comprador(a):** {comprador.mention} (`{comprador.id}`)\n"
-            f"📦 **Plano Escolhido:** {entrega_txt}\n"
-            f"💰 **Valor:** `R$ {plano.get('preco', '0,00')}` • ⏳ **Duração:** `{duracao_txt}`"
+            f"📦 **Plano:** {entrega_txt}\n"
+            f"💰 **Valor Final:** `R$ {valor_final_str}` • ⏳ **Duração:** `{duracao_txt}`"
+            f"{cupom_line}"
             f"{equipe_line}\n\n"
-            f"### 💳 Dados para Pagamento\n{bloco_pix}\n\n"
-            f"> {instrucoes}\n\n"
-            "-# Ao confirmar o pagamento, a Staff clicará em Aprovar para liberar seu VIP automaticamente."
+            f"### 💳 Pagamento\n{bloco_pix}\n\n"
+            f"> {instrucoes}"
         )
 
-        acoes = ui.ActionRow(
-            ui.Button(label="Copiar PIX", emoji="📋", style=discord.ButtonStyle.secondary, custom_id="viploja_btn_pix"),
-            ui.Button(label="Enviar Comprovante", emoji="🧾", style=discord.ButtonStyle.primary, custom_id="viploja_btn_comprovante"),
-            ui.Button(label="Aprovar e Entregar", emoji="✅", style=discord.ButtonStyle.success, custom_id="viploja_btn_aprovar"),
-            ui.Button(label="Transcript", emoji="📝", style=discord.ButtonStyle.secondary, custom_id="viploja_btn_transcript"),
-            ui.Button(label="Cancelar", emoji="❌", style=discord.ButtonStyle.danger, custom_id="viploja_btn_cancelar"),
-        )
-
-        container = ui.Container(
+        itens: list[ui.Item] = [
             ui.TextDisplay(f"### 🛒 Compra de VIP #{numero:04d}"),
             ui.Separator(visible=True, spacing=discord.SeparatorSpacing.small),
-            ui.TextDisplay(corpo[:3900]),
-            acoes,
-            accent_colour=cor,
+            ui.TextDisplay(corpo[:3500]),
+        ]
+
+        if qr_filename:
+            itens.append(ui.MediaGallery(discord.MediaGalleryItem(media=f"attachment://{qr_filename}")))
+
+        itens.append(
+            ui.ActionRow(
+                ui.Button(label="Copiar PIX", emoji="📋", style=discord.ButtonStyle.secondary, custom_id="viploja_btn_pix"),
+                ui.Button(label="Enviar Comprovante", emoji="🧾", style=discord.ButtonStyle.primary, custom_id="viploja_btn_comprovante"),
+                ui.Button(label="Aprovar e Entregar", emoji="✅", style=discord.ButtonStyle.success, custom_id="viploja_btn_aprovar"),
+                ui.Button(label="Transcript", emoji="📝", style=discord.ButtonStyle.secondary, custom_id="viploja_btn_transcript"),
+                ui.Button(label="Cancelar", emoji="❌", style=discord.ButtonStyle.danger, custom_id="viploja_btn_cancelar"),
+            )
         )
-        self.add_item(container)
+
+        self.add_item(ui.Container(*itens, accent_colour=cor))
 
 
 # ---------------------------------------------------------------------------
-# Views de Checkout (Prévia do Membro + Comprovante Modal)
+# Checkout Efêmero do Comprador (Resumo + Aplicar Cupom + Comprar Agora)
 # ---------------------------------------------------------------------------
+
+
+class AplicarCupomModal(ui.Modal, title="🎟️ Aplicar Cupom de Desconto"):
+    """Modal para o comprador inserir um código de cupom antes de abrir o pagamento."""
+
+    codigo = ui.TextInput(
+        label="Código do Cupom",
+        placeholder="Ex: BEMVINDO20",
+        max_length=32,
+        required=True,
+    )
+
+    def __init__(self, checkout_view: "CheckoutConfirmarView"):
+        super().__init__()
+        self.checkout_view = checkout_view
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        await self.checkout_view.tentar_aplicar_cupom(interaction, self.codigo.value)
 
 
 class CheckoutConfirmarView(ui.View):
     """Confirmação efêmera mostrada quando o membro escolhe um plano no menu."""
 
-    def __init__(self, cog: "VipLoja", plano: dict, autor_id: int, link_pag: str = ""):
-        super().__init__(timeout=120)
+    def __init__(self, cog: "VipLoja", guild: discord.Guild, plano: dict, autor_id: int):
+        super().__init__(timeout=180)
         self.cog = cog
+        self.guild = guild
         self.plano = plano
         self.autor_id = autor_id
+        self.cupom_codigo: Optional[str] = None
+        self.cupom_obj: Optional[dict] = None
 
+        cfg = cog._obter_config_guild(guild)
+        link_pag = (cfg.get("link_pagamento") or "").strip()
         if link_pag and re.match(r"^https?://\S+$", link_pag):
             self.add_item(
-                ui.Button(label="Link de Pagamento", emoji="🔗", style=discord.ButtonStyle.link, url=link_pag)
+                ui.Button(label="Link de Pagamento", emoji="🔗", style=discord.ButtonStyle.link, url=link_pag, row=1)
             )
 
-    @ui.button(label="Comprar Agora (Abrir Pagamento)", emoji="🛒", style=discord.ButtonStyle.success)
-    async def btn_comprar(self, interaction: discord.Interaction, button: ui.Button):
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.autor_id:
             await responder_interacao(interaction, "❌ Selecione um plano no painel principal.", ephemeral=True)
+            return False
+        return True
+
+    def calcular_preco_atual(self) -> tuple[str, Optional[str]]:
+        preco_raw = str(self.plano.get("preco", "0,00"))
+        valor_num = parse_valor_brl(preco_raw)
+        if not self.cupom_obj or valor_num is None:
+            return preco_raw, None
+
+        novo_val = _aplicar_cupom_no_preco(valor_num, self.cupom_obj)
+        tag = f"{self.cupom_codigo} ({_descrever_cupom(self.cupom_obj)})"
+        return formatar_brl(novo_val), tag
+
+    def gerar_embed(self) -> discord.Embed:
+        cargo_id = self.plano.get("cargo_id")
+        cargo_txt = f"<@&{cargo_id}>" if cargo_id else f"**{self.plano['nome']}**"
+        dur = _formatar_duracao(int(self.plano.get("duracao_dias", 30)))
+        valor_final, tag_cupom = self.calcular_preco_atual()
+
+        linha_valor = (
+            f"💰 **Valor:** ~~R$ {self.plano['preco']}~~ → **`R$ {valor_final}`** 🎟️ `{tag_cupom}`"
+            if tag_cupom
+            else f"💰 **Valor:** `R$ {valor_final}`"
+        )
+
+        extras = []
+        if self.plano.get("perm_purge"):
+            extras.append("🧹 Acesso ao `/vip_clear`")
+        if self.plano.get("cargo_amigo_id"):
+            extras.append(f"👑 Dar cargo especial p/ até {int(self.plano.get('limite_cargo_amigo', 1))} amigo(s)")
+        extras_txt = f"\n✨ **Extras incluídos:** {', '.join(extras)}" if extras else ""
+
+        embed = discord.Embed(
+            title=f"{self.plano.get('emoji', '💎')}  Resumo do Plano: {self.plano['nome']}",
+            description=(
+                f"🏷️ **Cargo:** {cargo_txt}\n"
+                f"{linha_valor} • ⏳ **Duração:** `{dur}`"
+                f"{extras_txt}\n\n"
+                f"**Vantagens incluídas:**\n{(self.plano.get('vantagens') or '')[:1200]}"
+            ),
+            color=cor_from_hex(self.plano.get("cor")),
+        )
+        embed.set_footer(text="Tem cupom? Aplique antes de clicar em Comprar Agora!")
+        return embed
+
+    async def tentar_aplicar_cupom(self, interaction: discord.Interaction, raw_codigo: str) -> None:
+        codigo = re.sub(r"\s+", "", raw_codigo or "").upper()
+        cfg = self.cog._obter_config_guild(self.guild)
+        cupom = cfg.get("cupons", {}).get(codigo)
+
+        if not cupom:
+            await responder_interacao(interaction, f"❌ Cupom `{codigo}` não encontrado.", ephemeral=True)
             return
-        await self.cog._abrir_ticket_compra(interaction, self.plano)
+        if not cupom.get("ativo", True):
+            await responder_interacao(interaction, f"❌ O cupom `{codigo}` está pausado no momento.", ephemeral=True)
+            return
+
+        expira_em = int(cupom.get("expira_em") or 0)
+        if expira_em and time.time() >= expira_em:
+            await responder_interacao(interaction, f"❌ O cupom `{codigo}` já expirou.", ephemeral=True)
+            return
+
+        usos_max = int(cupom.get("usos_max") or 0)
+        usos = int(cupom.get("usos") or 0)
+        if usos_max > 0 and usos >= usos_max:
+            await responder_interacao(interaction, f"❌ O cupom `{codigo}` já atingiu o limite de `{usos_max}` uso(s).", ephemeral=True)
+            return
+
+        plano_alvo = cupom.get("plano_alvo_id")
+        if plano_alvo and plano_alvo != self.plano.get("id"):
+            await responder_interacao(interaction, f"❌ O cupom `{codigo}` não é válido para este plano.", ephemeral=True)
+            return
+
+        valor_num = parse_valor_brl(self.plano.get("preco"))
+        if valor_num is None:
+            await responder_interacao(interaction, "❌ Este plano não possui preço numérico para desconto automático.", ephemeral=True)
+            return
+
+        val_min = float(cupom.get("valor_minimo") or 0)
+        if val_min > 0 and valor_num < val_min:
+            await responder_interacao(
+                interaction,
+                f"❌ O cupom `{codigo}` exige compras a partir de **R$ {formatar_brl(val_min)}**.",
+                ephemeral=True,
+            )
+            return
+
+        self.cupom_codigo = codigo
+        self.cupom_obj = cupom
+        await interaction.response.edit_message(embed=self.gerar_embed(), view=self)
+
+    @ui.button(label="Comprar Agora (Abrir Pagamento)", emoji="🛒", style=discord.ButtonStyle.success, row=0)
+    async def btn_comprar(self, interaction: discord.Interaction, button: ui.Button):
+        valor_final, tag_cupom = self.calcular_preco_atual()
+        await self.cog._abrir_ticket_compra(
+            interaction,
+            plano=self.plano,
+            valor_final_str=valor_final,
+            cupom_codigo=self.cupom_codigo,
+            cupom_tag=tag_cupom,
+        )
+
+    @ui.button(label="Aplicar Cupom", emoji="🎟️", style=discord.ButtonStyle.primary, row=0)
+    async def btn_cupom(self, interaction: discord.Interaction, button: ui.Button):
+        await interaction.response.send_modal(AplicarCupomModal(self))
+
+    @ui.button(label="Limpar Cupom", emoji="✖️", style=discord.ButtonStyle.secondary, row=0)
+    async def btn_limpar_cupom(self, interaction: discord.Interaction, button: ui.Button):
+        self.cupom_codigo = None
+        self.cupom_obj = None
+        await interaction.response.edit_message(embed=self.gerar_embed(), view=self)
 
 
 class ComprovanteModal(ui.Modal, title="🧾 Informar Pagamento"):
@@ -309,7 +502,7 @@ class ComprovanteModal(ui.Modal, title="🧾 Informar Pagamento"):
     )
     observacao = ui.TextInput(
         label="Observação adicional (opcional)",
-        placeholder="Não esqueça de anexar a foto do comprovante no chat também!",
+        placeholder="Anexe a foto do comprovante aqui no canal também!",
         style=discord.TextStyle.paragraph,
         max_length=300,
         required=False,
@@ -329,24 +522,278 @@ class ComprovanteModal(ui.Modal, title="🧾 Informar Pagamento"):
 
         await responder_interacao(
             interaction,
-            "✅ Informação registrada! Agora **anexe a foto/PDF do comprovante** aqui no chat para a equipe conferir.",
+            "✅ Informação registrada! Agora **anexe a foto/PDF do comprovante** aqui no chat para conferência.",
             ephemeral=True,
         )
         await self.canal.send(
             f"🧾 {interaction.user.mention} informou pagamento! {ping}\n"
             f"• **Pagador / Transação:** `{self.pagador.value.strip()}`{obs_txt}\n"
-            "*(Anexe a imagem do comprovante abaixo se ainda não enviou)*",
+            "*(Anexe o comprovante abaixo se ainda não enviou)*",
             allowed_mentions=discord.AllowedMentions(users=True, roles=True, everyone=False),
         )
 
 
 # ---------------------------------------------------------------------------
-# Modais & Sub-Views do Configurador da Loja (/viploja_configurar)
+# Aba de Cupons do Configurador (/viploja_configurar -> 🎟️ Cupons)
+# ---------------------------------------------------------------------------
+
+
+class CriarCupomModal(ui.Modal, title="🎟️ Criar Cupom Personalizado"):
+    """Modal flexível para criar cupom % ou R$ fixo, limite, validade e mínimo."""
+
+    codigo = ui.TextInput(
+        label="Código do Cupom (ex: VIP20)",
+        placeholder="Sem espaços (ex: BEMVINDO, CDL50, NATAL15)",
+        max_length=25,
+        required=True,
+    )
+    desconto = ui.TextInput(
+        label="Desconto (ex: 20% ou R$ 15,00)",
+        placeholder="Use % para porcentagem (20%) ou valor fixo (R$ 15)",
+        max_length=20,
+        required=True,
+    )
+    usos_max = ui.TextInput(
+        label="Limite de usos (0 = Ilimitado)",
+        placeholder="Ex: 0, 1, 10, 50",
+        default="0",
+        max_length=6,
+        required=True,
+    )
+    regras_extra = ui.TextInput(
+        label="Validade (dias) | Mínimo R$ (opcional)",
+        placeholder="Ex: 7 | 50  (7 dias e compras >= R$ 50) ou vazio",
+        max_length=30,
+        required=False,
+    )
+
+    def __init__(self, cog: "VipLoja", guild: discord.Guild, parent_view: "PainelCuponsVipView"):
+        super().__init__()
+        self.cog = cog
+        self.guild = guild
+        self.parent_view = parent_view
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        codigo = re.sub(r"[^A-Za-z0-9_-]", "", self.codigo.value).upper()
+        if not codigo:
+            await responder_interacao(interaction, "❌ Código inválido. Use letras/números (ex: `VIP20`).", ephemeral=True)
+            return
+
+        desc_raw = self.desconto.value.strip()
+        eh_pct = "%" in desc_raw or ("r$" not in desc_raw.lower() and not "," in desc_raw and "." not in desc_raw and (parse_valor_brl(desc_raw) or 0) <= 100 and desc_raw.endswith("%"))
+        # Regra intuitiva: tem '%' -> percentual; tem 'r$' -> fixo; só número sem '%' -> percentual se <= 95 else fixo? Melhor explicitar:
+        if "%" in desc_raw:
+            tipo = "percentual"
+            val = parse_valor_brl(desc_raw)
+            if not val or val < 1 or val > 95:
+                await responder_interacao(interaction, "❌ Porcentagem deve ser entre `1%` e `95%`.", ephemeral=True)
+                return
+        elif "r$" in desc_raw.lower() or "," in desc_raw or "." in desc_raw:
+            tipo = "fixo"
+            val = parse_valor_brl(desc_raw)
+            if not val or val <= 0:
+                await responder_interacao(interaction, "❌ Informe um valor de desconto válido.", ephemeral=True)
+                return
+        else:
+            val = parse_valor_brl(desc_raw)
+            if not val:
+                await responder_interacao(interaction, "❌ Desconto inválido. Exemplos: `20%` ou `R$ 15,00`.", ephemeral=True)
+                return
+            tipo = "percentual" if val <= 95 else "fixo"
+
+        try:
+            lim_usos = max(0, int(self.usos_max.value.strip()))
+        except ValueError:
+            lim_usos = 0
+
+        expira_em = 0
+        valor_minimo = 0.0
+        extra = (self.regras_extra.value or "").strip()
+        if extra:
+            partes = [p.strip() for p in extra.split("|")]
+            if partes[0]:
+                dias_val = parse_valor_brl(partes[0])
+                if dias_val and dias_val > 0:
+                    expira_em = int(time.time()) + int(dias_val * 86400)
+            if len(partes) > 1 and partes[1]:
+                min_v = parse_valor_brl(partes[1])
+                if min_v and min_v > 0:
+                    valor_minimo = min_v
+
+        cfg = self.cog._obter_config_guild(self.guild)
+        cupons = cfg.setdefault("cupons", {})
+        cupons[codigo] = {
+            "tipo": tipo,
+            "valor": val,
+            "usos_max": lim_usos,
+            "usos": 0,
+            "expira_em": expira_em,
+            "valor_minimo": valor_minimo,
+            "plano_alvo_id": None,
+            "ativo": True,
+        }
+        self.cog._salvar_config()
+        await self.parent_view.atualizar_resposta(interaction)
+
+
+class GerenciarCupomAcaoView(ui.View):
+    """Selects para pausar/ativar, restringir a um plano ou apagar um cupom."""
+
+    def __init__(self, cog: "VipLoja", guild: discord.Guild, acao: str, parent_view: "PainelCuponsVipView"):
+        super().__init__(timeout=90)
+        self.cog = cog
+        self.guild = guild
+        self.acao = acao
+        self.parent_view = parent_view
+
+        cfg = cog._obter_config_guild(guild)
+        cupons = cfg.get("cupons") or {}
+        opts = [
+            discord.SelectOption(
+                label=f"{cod} ({_descrever_cupom(c)})"[:100],
+                value=cod[:100],
+                description=("🟢 Ativo" if c.get("ativo", True) else "🔴 Pausado"),
+            )
+            for cod, c in list(cupons.items())[:25]
+        ]
+        sel = ui.Select(placeholder="Escolha o cupom...", options=opts, row=0)
+        sel.callback = self._ao_selecionar_cupom
+        self.add_item(sel)
+
+        self.cupom_escolhido: Optional[str] = None
+        if acao == "plano":
+            planos_opts = [
+                discord.SelectOption(label="Todos os Planos VIP", value="ALL", emoji="🌐")
+            ] + [
+                discord.SelectOption(label=p["nome"][:100], value=p["id"][:100], emoji="💎")
+                for p in cfg.get("planos", [])[:24]
+            ]
+            sel_p = ui.Select(placeholder="Escolha o plano válido (depois de escolher o cupom)...", options=planos_opts, row=1)
+            sel_p.callback = self._ao_selecionar_plano
+            self.add_item(sel_p)
+
+    async def _ao_selecionar_cupom(self, interaction: discord.Interaction):
+        cod = (interaction.data or {}).get("values", [""])[0]
+        cfg = self.cog._obter_config_guild(self.guild)
+        cupons = cfg.get("cupons") or {}
+        if cod not in cupons:
+            await responder_interacao(interaction, "❌ Cupom não encontrado.", ephemeral=True)
+            return
+
+        if self.acao == "toggle":
+            cupons[cod]["ativo"] = not bool(cupons[cod].get("ativo", True))
+            self.cog._salvar_config()
+            st = "ativado 🟢" if cupons[cod]["ativo"] else "pausado 🔴"
+            await interaction.response.edit_message(content=f"🎟️ Cupom `{cod}` {st}! Clique em Atualizar no painel.", view=None)
+        elif self.acao == "apagar":
+            cupons.pop(cod, None)
+            self.cog._salvar_config()
+            await interaction.response.edit_message(content=f"🗑️ Cupom `{cod}` removido permanentemente!", view=None)
+        elif self.acao == "plano":
+            self.cupom_escolhido = cod
+            await responder_interacao(interaction, f"🎯 Cupom `{cod}` selecionado. Agora escolha o plano no menu abaixo!", ephemeral=True)
+
+    async def _ao_selecionar_plano(self, interaction: discord.Interaction):
+        if not self.cupom_escolhido:
+            await responder_interacao(interaction, "⚠️ Escolha primeiro qual cupom no menu acima.", ephemeral=True)
+            return
+        pid = (interaction.data or {}).get("values", ["ALL"])[0]
+        cfg = self.cog._obter_config_guild(self.guild)
+        cupom = cfg.get("cupons", {}).get(self.cupom_escolhido)
+        if not cupom:
+            return
+        cupom["plano_alvo_id"] = None if pid == "ALL" else pid
+        self.cog._salvar_config()
+        alvo_txt = "todos os planos" if pid == "ALL" else f"plano `{pid}`"
+        await interaction.response.edit_message(content=f"🎯 Cupom `{self.cupom_escolhido}` restrito para **{alvo_txt}**!", view=None)
+
+
+class PainelCuponsVipView(ui.View):
+    """Aba administrativa completa para gerenciar cupons do servidor."""
+
+    def __init__(self, cog: "VipLoja", guild: discord.Guild, autor_id: int):
+        super().__init__(timeout=240)
+        self.cog = cog
+        self.guild = guild
+        self.autor_id = autor_id
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.autor_id:
+            await responder_interacao(interaction, "❌ Apenas quem abriu o painel pode gerenciar cupons.", ephemeral=True)
+            return False
+        return True
+
+    def gerar_embed(self) -> discord.Embed:
+        cfg = self.cog._obter_config_guild(self.guild)
+        cupons = cfg.get("cupons") or {}
+        planos_map = {p["id"]: p["nome"] for p in cfg.get("planos", [])}
+
+        linhas = []
+        for cod, c in list(cupons.items())[:20]:
+            st = "🟢" if c.get("ativo", True) else "🔴"
+            lim = f"{c.get('usos', 0)}/{c['usos_max']}" if c.get("usos_max", 0) > 0 else f"{c.get('usos', 0)}/∞"
+            alvo = planos_map.get(c.get("plano_alvo_id"), "Todos os Planos") if c.get("plano_alvo_id") else "Todos os Planos"
+            exp = f" • Expira <t:{c['expira_em']}:R>" if c.get("expira_em") else ""
+            vmin = f" • Mín R$ {formatar_brl(float(c['valor_minimo']))}" if c.get("valor_minimo") else ""
+            linhas.append(f"{st} **`{cod}`** — `{_descrever_cupom(c)}` • Usos: `{lim}` • `{alvo}`{vmin}{exp}")
+
+        embed = discord.Embed(
+            title="🎟️  ABA DE CUPONS DA LOJA VIP",
+            description=(
+                "Crie cupons de desconto por **porcentagem (`20%`)** ou **valor fixo (`R$ 15,00`)**, "
+                "com limite de usos, validade, valor mínimo ou restrição por plano.\n"
+                "──────────────────────────────────────────────"
+            ),
+            color=0xFF00D4,
+        )
+        embed.add_field(
+            name=f"📋 Cupons Cadastrados ({len(cupons)})",
+            value="\n".join(linhas)[:1024] if linhas else "*Nenhum cupom criado ainda. Clique em ➕ Criar Cupom!*",
+            inline=False,
+        )
+        embed.set_footer(text="Os membros aplicam o cupom no resumo de compra antes de gerar o PIX.")
+        return embed
+
+    async def atualizar_resposta(self, interaction: discord.Interaction) -> None:
+        await interaction.response.edit_message(embed=self.gerar_embed(), view=self)
+
+    @ui.button(label="Criar Cupom", emoji="➕", style=discord.ButtonStyle.success, row=0)
+    async def btn_criar(self, interaction: discord.Interaction, button: ui.Button):
+        await interaction.response.send_modal(CriarCupomModal(self.cog, self.guild, self))
+
+    @ui.button(label="Ativar / Pausar", emoji="⏯️", style=discord.ButtonStyle.secondary, row=0)
+    async def btn_toggle(self, interaction: discord.Interaction, button: ui.Button):
+        if not self.cog._obter_config_guild(self.guild).get("cupons"):
+            await responder_interacao(interaction, "⚠️ Não há cupons cadastrados.", ephemeral=True)
+            return
+        await responder_interacao(interaction, "Escolha o cupom para ativar/pausar:", view=GerenciarCupomAcaoView(self.cog, self.guild, "toggle", self), ephemeral=True)
+
+    @ui.button(label="Restringir a Plano", emoji="🎯", style=discord.ButtonStyle.secondary, row=0)
+    async def btn_plano(self, interaction: discord.Interaction, button: ui.Button):
+        if not self.cog._obter_config_guild(self.guild).get("cupons"):
+            await responder_interacao(interaction, "⚠️ Não há cupons cadastrados.", ephemeral=True)
+            return
+        await responder_interacao(interaction, "Selecione o cupom e depois o plano alvo:", view=GerenciarCupomAcaoView(self.cog, self.guild, "plano", self), ephemeral=True)
+
+    @ui.button(label="Apagar Cupom", emoji="🗑️", style=discord.ButtonStyle.danger, row=0)
+    async def btn_apagar(self, interaction: discord.Interaction, button: ui.Button):
+        if not self.cog._obter_config_guild(self.guild).get("cupons"):
+            await responder_interacao(interaction, "⚠️ Não há cupons cadastrados.", ephemeral=True)
+            return
+        await responder_interacao(interaction, "Escolha qual cupom excluir:", view=GerenciarCupomAcaoView(self.cog, self.guild, "apagar", self), ephemeral=True)
+
+    @ui.button(label="Atualizar Lista", emoji="🔄", style=discord.ButtonStyle.secondary, row=0)
+    async def btn_refresh(self, interaction: discord.Interaction, button: ui.Button):
+        await self.atualizar_resposta(interaction)
+
+
+# ---------------------------------------------------------------------------
+# Modais & Sub-Views de Edição de Plano Individual
 # ---------------------------------------------------------------------------
 
 
 class CriarOuEditarPlanoModal(ui.Modal):
-    """Modal para criar um plano novo ou editar nome/preço/duração/cor/emoji."""
+    """Modal para criar plano ou editar nome, preço, duração, cor e emoji."""
 
     def __init__(
         self,
@@ -369,7 +816,7 @@ class CriarOuEditarPlanoModal(ui.Modal):
             required=True,
         )
         self.preco = ui.TextInput(
-            label="Preço (ex: 50,00 ou 100)",
+            label="Preço em R$ (ex: 50,00 ou 3000)",
             placeholder="Ex: 50,00",
             default=(str(plano["preco"]) if plano else "")[:25],
             max_length=25,
@@ -444,7 +891,14 @@ class CriarOuEditarPlanoModal(ui.Modal):
                 "duracao_dias": dias,
                 "cor": cor_limpa,
                 "cargo_id": None,
+                "cargos_extras_ids": [],
+                "cargo_amigo_id": None,
+                "limite_cargo_amigo": 1,
+                "categoria_call_id": None,
+                "limite_amigos": 1,
                 "nivel_equivalente": "",
+                "perm_purge": False,
+                "perm_call_mod": False,
                 "vantagens": f"{emoji_limpo} *Benefícios exclusivos do {nome_limpo}*",
                 "banner_url": "",
                 "banner_arquivo": "",
@@ -514,8 +968,156 @@ class EditarBannerPlanoModal(ui.Modal):
         await self.parent_view.atualizar_resposta(interaction)
 
 
+class EditarLimitesPermsModal(ui.Modal):
+    """Modal para definir limites de amigos, acesso ao /vip_clear e moderação de call."""
+
+    def __init__(self, cog: "VipLoja", plano: dict, parent_view: "PermsPlanoSubView"):
+        super().__init__(title=f"🔢 Limites & Perms — {plano['nome']}"[:45])
+        self.cog = cog
+        self.plano = plano
+        self.parent_view = parent_view
+
+        self.lim_pessoal = ui.TextInput(
+            label="Vagas de amigos (cargo pessoal)",
+            default=str(plano.get("limite_amigos", 1)),
+            max_length=3,
+            required=True,
+        )
+        self.lim_especial = ui.TextInput(
+            label="Vagas do cargo especial (ex: First Lady)",
+            default=str(plano.get("limite_cargo_amigo", 1)),
+            max_length=3,
+            required=True,
+        )
+        self.perm_purge = ui.TextInput(
+            label="Liberar comando /vip_clear? (sim/nao)",
+            default="sim" if plano.get("perm_purge") else "nao",
+            max_length=5,
+            required=True,
+        )
+        self.perm_call_mod = ui.TextInput(
+            label="Pode mutar/mover na própria call? (sim/nao)",
+            default="sim" if plano.get("perm_call_mod") else "nao",
+            max_length=5,
+            required=True,
+        )
+        self.add_item(self.lim_pessoal)
+        self.add_item(self.lim_especial)
+        self.add_item(self.perm_purge)
+        self.add_item(self.perm_call_mod)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        try:
+            self.plano["limite_amigos"] = max(0, min(50, int(self.lim_pessoal.value.strip())))
+        except ValueError:
+            pass
+        try:
+            self.plano["limite_cargo_amigo"] = max(0, min(50, int(self.lim_especial.value.strip())))
+        except ValueError:
+            pass
+        self.plano["perm_purge"] = self.perm_purge.value.strip().lower() in ("sim", "s", "yes", "true", "1", "on")
+        self.plano["perm_call_mod"] = self.perm_call_mod.value.strip().lower() in ("sim", "s", "yes", "true", "1", "on")
+        self.cog._salvar_config()
+        await responder_interacao(interaction, "✅ Limites e permissões do plano salvos!", ephemeral=True)
+
+
+class PermsPlanoSubView(ui.View):
+    """Sub-view para vincular cargos extras, cargo especial de amigos, categoria de call e /vip."""
+
+    def __init__(self, cog: "VipLoja", guild: discord.Guild, plano: dict, autor_id: int):
+        super().__init__(timeout=180)
+        self.cog = cog
+        self.guild = guild
+        self.plano = plano
+        self.autor_id = autor_id
+
+        sel_extras = ui.RoleSelect(
+            placeholder="➕ Cargos extras entregues junto (ex: @PermFoto, @REAL)",
+            min_values=0,
+            max_values=5,
+            row=0,
+        )
+        sel_extras.callback = self._set_extras
+        self.add_item(sel_extras)
+
+        sel_amigo_esp = ui.RoleSelect(
+            placeholder="👑 Cargo especial que o VIP pode dar p/ amigos (ex: @FirstLady)",
+            min_values=0,
+            max_values=1,
+            row=1,
+        )
+        sel_amigo_esp.callback = self._set_cargo_amigo
+        self.add_item(sel_amigo_esp)
+
+        sel_cat = ui.ChannelSelect(
+            placeholder="🔊 Categoria onde a Call VIP deste plano será criada",
+            channel_types=[discord.ChannelType.category],
+            min_values=0,
+            max_values=1,
+            row=2,
+        )
+        sel_cat.callback = self._set_cat_call
+        self.add_item(sel_cat)
+
+        sel_nivel = ui.Select(
+            placeholder="💎 Recursos /vip integrados (cargo pessoal, call, ícone)",
+            row=3,
+            options=[
+                discord.SelectOption(label="Somente entregar cargos configurados", value="none", emoji="🏷️"),
+                discord.SelectOption(label="Desbloquear painel /vip (Nível Prata)", value="prata", emoji="🥈"),
+                discord.SelectOption(label="Desbloquear painel /vip (Nível Gold)", value="gold", emoji="🥇"),
+                discord.SelectOption(label="Desbloquear painel /vip (Nível Diamante)", value="diamante", emoji="💎"),
+            ],
+        )
+        sel_nivel.callback = self._set_nivel
+        self.add_item(sel_nivel)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.autor_id:
+            await responder_interacao(interaction, "❌ Apenas quem abriu o editor pode alterar.", ephemeral=True)
+            return False
+        return True
+
+    async def _set_extras(self, interaction: discord.Interaction):
+        vals = (interaction.data or {}).get("values", [])
+        self.plano["cargos_extras_ids"] = [int(v) for v in vals]
+        self.cog._salvar_config()
+        menc = ", ".join(f"<@&{v}>" for v in vals) if vals else "Nenhum"
+        await responder_interacao(interaction, f"➕ Cargos extras definidos: {menc}", ephemeral=True)
+
+    async def _set_cargo_amigo(self, interaction: discord.Interaction):
+        vals = (interaction.data or {}).get("values", [])
+        self.plano["cargo_amigo_id"] = int(vals[0]) if vals else None
+        self.cog._salvar_config()
+        await responder_interacao(
+            interaction,
+            f"👑 Cargo especial de amigos: {f'<@&{vals[0]}>' if vals else 'Desativado'}",
+            ephemeral=True,
+        )
+
+    async def _set_cat_call(self, interaction: discord.Interaction):
+        vals = (interaction.data or {}).get("values", [])
+        self.plano["categoria_call_id"] = int(vals[0]) if vals else None
+        self.cog._salvar_config()
+        await responder_interacao(
+            interaction,
+            f"🔊 Categoria da call exclusiva: {f'<#{vals[0]}>' if vals else 'Padrão (👑・ÁREA VIP)'}",
+            ephemeral=True,
+        )
+
+    async def _set_nivel(self, interaction: discord.Interaction):
+        val = (interaction.data or {}).get("values", ["none"])[0]
+        self.plano["nivel_equivalente"] = "" if val == "none" else val
+        self.cog._salvar_config()
+        await responder_interacao(interaction, f"💎 Nível `/vip` integrado: `{val.upper()}`", ephemeral=True)
+
+    @ui.button(label="Limites Amigos & /vip_clear", emoji="🔢", style=discord.ButtonStyle.primary, row=4)
+    async def btn_limites(self, interaction: discord.Interaction, button: ui.Button):
+        await interaction.response.send_modal(EditarLimitesPermsModal(self.cog, self.plano, self))
+
+
 class PainelEditarPlanoView(ui.View):
-    """Sub-painel completo para configurar cargo, nível /vip, vantagens e ordem de 1 plano."""
+    """Sub-painel completo para configurar um plano VIP do servidor."""
 
     def __init__(self, cog: "VipLoja", guild: discord.Guild, plano_id: str, autor_id: int):
         super().__init__(timeout=300)
@@ -525,7 +1127,7 @@ class PainelEditarPlanoView(ui.View):
         self.autor_id = autor_id
 
         sel_cargo = ui.RoleSelect(
-            placeholder="🏷️ Vincular cargo do servidor entregue na compra",
+            placeholder="🏷️ Vincular cargo PRINCIPAL entregue na compra",
             min_values=0,
             max_values=1,
             row=2,
@@ -533,26 +1135,9 @@ class PainelEditarPlanoView(ui.View):
         sel_cargo.callback = self._set_cargo
         self.add_item(sel_cargo)
 
-        sel_nivel = ui.Select(
-            placeholder="💎 Recursos /vip integrados (cargo pessoal, call, amigos)",
-            row=3,
-            options=[
-                discord.SelectOption(label="Somente entregar o cargo do plano", value="none", emoji="🏷️"),
-                discord.SelectOption(label="Desbloquear /vip Nível Prata (1 amigo)", value="prata", emoji="🥈"),
-                discord.SelectOption(label="Desbloquear /vip Nível Gold (3 amigos)", value="gold", emoji="🥇"),
-                discord.SelectOption(label="Desbloquear /vip Nível Diamante (5 amigos)", value="diamante", emoji="💎"),
-            ],
-        )
-        sel_nivel.callback = self._set_nivel
-        self.add_item(sel_nivel)
-
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.autor_id:
-            await responder_interacao(
-                interaction,
-                "❌ Apenas quem abriu o editor pode alterar este plano.",
-                ephemeral=True,
-            )
+            await responder_interacao(interaction, "❌ Apenas quem abriu o editor pode alterar este plano.", ephemeral=True)
             return False
         return True
 
@@ -564,23 +1149,31 @@ class PainelEditarPlanoView(ui.View):
         p = self._get_plano()
         if not p:
             return discord.Embed(title="❌ Plano não encontrado", color=Cores.ERRO)
+
         cargo_txt = f"<@&{p['cargo_id']}>" if p.get("cargo_id") else "`⚠️ Nenhum vinculado (ou crie abaixo)`"
+        extras = ", ".join(f"<@&{c}>" for c in (p.get("cargos_extras_ids") or [])) or "`Nenhum`"
+        cargo_esp = f"<@&{p['cargo_amigo_id']}> ({p.get('limite_cargo_amigo', 1)}x)" if p.get("cargo_amigo_id") else "`Nenhum`"
+        cat_call = f"<#{p['categoria_call_id']}>" if p.get("categoria_call_id") else "`👑・ÁREA VIP`"
         nivel_eq = (p.get("nivel_equivalente") or "Nenhum").upper()
+        purge_txt = "✅ Sim (`/vip_clear`)" if p.get("perm_purge") else "❌ Não"
         banner_txt = "Arquivo local" if p.get("banner_arquivo") else (
             f"[Link ativo]({p['banner_url']})" if p.get("banner_url") else "`Sem banner`"
         )
+
         embed = discord.Embed(
             title=f"✏️ EDITANDO PLANO: {p.get('emoji', '💎')} {p['nome']}",
             description=(
                 f"💰 **Preço:** `R$ {p['preco']}` • ⏳ **Duração:** `{_formatar_duracao(int(p.get('duracao_dias', 30)))}`\n"
                 f"🎨 **Cor:** `#{p.get('cor', COR_PADRAO_V2)}` • 🖼️ **Banner:** {banner_txt}\n"
-                f"🏷️ **Cargo Entregue:** {cargo_txt}\n"
-                f"👑 **Integração `/vip`:** `{nivel_eq}`"
+                f"🏷️ **Cargo Principal:** {cargo_txt}\n"
+                f"➕ **Cargos Extras:** {extras}\n"
+                f"👑 **Cargo p/ Amigos:** {cargo_esp} • 👥 **Amigos Pessoais:** `{p.get('limite_amigos', 1)}`\n"
+                f"🔊 **Categoria da Call:** {cat_call} • 🧹 **Purge:** {purge_txt} • **/vip:** `{nivel_eq}`"
             ),
             color=cor_from_hex(p.get("cor")),
         )
         embed.add_field(name="📋 Vantagens atuais", value=(p.get("vantagens") or "-")[:1024], inline=False)
-        embed.set_footer(text="Dica: para enviar uma imagem do PC como banner deste plano, use /viploja_banner")
+        embed.set_footer(text="Dica: use /viploja_banner para subir imagem do computador neste plano.")
         return embed
 
     async def atualizar_resposta(self, interaction: discord.Interaction) -> None:
@@ -592,15 +1185,6 @@ class PainelEditarPlanoView(ui.View):
             return
         vals = (interaction.data or {}).get("values", [])
         p["cargo_id"] = int(vals[0]) if vals else None
-        self.cog._salvar_config()
-        await self.atualizar_resposta(interaction)
-
-    async def _set_nivel(self, interaction: discord.Interaction):
-        p = self._get_plano()
-        if not p:
-            return
-        val = (interaction.data or {}).get("values", ["none"])[0]
-        p["nivel_equivalente"] = "" if val == "none" else val
         self.cog._salvar_config()
         await self.atualizar_resposta(interaction)
 
@@ -622,7 +1206,18 @@ class PainelEditarPlanoView(ui.View):
         if p:
             await interaction.response.send_modal(EditarBannerPlanoModal(self.cog, self.guild, p, self))
 
-    @ui.button(label="Criar Cargo Automático", emoji="✨", style=discord.ButtonStyle.secondary, row=0)
+    @ui.button(label="Permissões & /vip", emoji="⚙️", style=discord.ButtonStyle.secondary, row=0)
+    async def btn_perms(self, interaction: discord.Interaction, button: ui.Button):
+        p = self._get_plano()
+        if p:
+            await responder_interacao(
+                interaction,
+                content=f"Configure cargos extras, cargo especial de amigos, categoria de call e `/vip` para **{p['nome']}**:",
+                view=PermsPlanoSubView(self.cog, self.guild, p, self.autor_id),
+                ephemeral=True,
+            )
+
+    @ui.button(label="Criar Cargo Automático", emoji="✨", style=discord.ButtonStyle.secondary, row=1)
     async def btn_criar_cargo(self, interaction: discord.Interaction, button: ui.Button):
         p = self._get_plano()
         if not p:
@@ -644,7 +1239,7 @@ class PainelEditarPlanoView(ui.View):
         self.cog._salvar_config()
         await self.atualizar_resposta(interaction)
 
-    @ui.button(label="Subir Ordem", emoji="⬆️", style=discord.ButtonStyle.secondary, row=1)
+    @ui.button(label="Subir", emoji="⬆️", style=discord.ButtonStyle.secondary, row=1)
     async def btn_up(self, interaction: discord.Interaction, button: ui.Button):
         cfg = self.cog._obter_config_guild(self.guild)
         planos = cfg.get("planos", [])
@@ -654,7 +1249,7 @@ class PainelEditarPlanoView(ui.View):
             self.cog._salvar_config()
         await self.atualizar_resposta(interaction)
 
-    @ui.button(label="Descer Ordem", emoji="⬇️", style=discord.ButtonStyle.secondary, row=1)
+    @ui.button(label="Descer", emoji="⬇️", style=discord.ButtonStyle.secondary, row=1)
     async def btn_down(self, interaction: discord.Interaction, button: ui.Button):
         cfg = self.cog._obter_config_guild(self.guild)
         planos = cfg.get("planos", [])
@@ -662,6 +1257,10 @@ class PainelEditarPlanoView(ui.View):
         if 0 <= idx < len(planos) - 1:
             planos[idx + 1], planos[idx] = planos[idx], planos[idx + 1]
             self.cog._salvar_config()
+        await self.atualizar_resposta(interaction)
+
+    @ui.button(label="Atualizar", emoji="🔄", style=discord.ButtonStyle.secondary, row=1)
+    async def btn_refresh(self, interaction: discord.Interaction, button: ui.Button):
         await self.atualizar_resposta(interaction)
 
     @ui.button(label="Excluir Plano", emoji="🗑️", style=discord.ButtonStyle.danger, row=1)
@@ -705,7 +1304,7 @@ class EscolherPlanoSelectView(ui.View):
 
 
 class ConfigPixPagamentoModal(ui.Modal, title="💳 Configurar PIX e Pagamento"):
-    """Modal para configurar chave PIX, beneficiário, link online e instruções."""
+    """Modal para configurar chave PIX (QR Code automático), beneficiário, cidade e link."""
 
     def __init__(self, cog: "VipLoja", guild: discord.Guild, parent_view: "PainelConfigVipLojaView"):
         super().__init__()
@@ -715,21 +1314,21 @@ class ConfigPixPagamentoModal(ui.Modal, title="💳 Configurar PIX e Pagamento")
         cfg = cog._obter_config_guild(guild)
 
         self.chave_pix = ui.TextInput(
-            label="Chave PIX (CPF, E-mail, Aleatória, etc.)",
-            placeholder="Ex: pagamentos@seuservidor.com",
+            label="Chave PIX (gera QR Code automático)",
+            placeholder="CPF, CNPJ, E-mail, +55DDDNum ou Chave Aleatória",
             default=(cfg.get("chave_pix") or "")[:150],
             max_length=150,
             required=False,
         )
-        self.beneficiario = ui.TextInput(
-            label="Nome do Beneficiário (opcional)",
-            placeholder="Ex: João Silva / CDL Store",
-            default=(cfg.get("beneficiario") or "")[:100],
-            max_length=100,
+        self.beneficiario_cidade = ui.TextInput(
+            label="Nome Beneficiário | Cidade (ex: Joao | SP)",
+            placeholder="Ex: CDL Store | SAO PAULO",
+            default=f"{cfg.get('beneficiario') or guild.name[:20]} | {cfg.get('cidade_pix') or 'SAO PAULO'}"[:60],
+            max_length=60,
             required=False,
         )
         self.link_pagamento = ui.TextInput(
-            label="Link Checkout Online opcional (MercadoPago)",
+            label="Link Checkout Online opcional",
             placeholder="https://... (opcional)",
             default=(cfg.get("link_pagamento") or "")[:300],
             max_length=300,
@@ -744,7 +1343,7 @@ class ConfigPixPagamentoModal(ui.Modal, title="💳 Configurar PIX e Pagamento")
         )
 
         self.add_item(self.chave_pix)
-        self.add_item(self.beneficiario)
+        self.add_item(self.beneficiario_cidade)
         self.add_item(self.link_pagamento)
         self.add_item(self.instrucoes)
 
@@ -756,7 +1355,15 @@ class ConfigPixPagamentoModal(ui.Modal, title="💳 Configurar PIX e Pagamento")
 
         cfg = self.cog._obter_config_guild(self.guild)
         cfg["chave_pix"] = (self.chave_pix.value or "").strip()
-        cfg["beneficiario"] = (self.beneficiario.value or "").strip()
+
+        bc = (self.beneficiario_cidade.value or "").strip()
+        if "|" in bc:
+            b, c = bc.split("|", 1)
+            cfg["beneficiario"] = b.strip()[:25] or self.guild.name[:25]
+            cfg["cidade_pix"] = c.strip()[:15] or "SAO PAULO"
+        elif bc:
+            cfg["beneficiario"] = bc[:25]
+
         cfg["link_pagamento"] = link
         cfg["instrucoes_pagamento"] = self.instrucoes.value.strip()
         self.cog._salvar_config()
@@ -902,7 +1509,7 @@ class CanaisEquipeLojaView(ui.View):
 
 
 class PainelConfigVipLojaView(ui.View):
-    """Dashboard administrativo interativo para configurar toda a Loja VIP."""
+    """Dashboard administrativo interativo para configurar toda a Loja VIP e Cupons."""
 
     def __init__(self, cog: "VipLoja", guild: discord.Guild, autor_id: int):
         super().__init__(timeout=300)
@@ -923,31 +1530,33 @@ class PainelConfigVipLojaView(ui.View):
     def gerar_embed(self) -> discord.Embed:
         cfg = self.cog._obter_config_guild(self.guild)
         planos = cfg.get("planos") or []
+        cupons = cfg.get("cupons") or {}
 
         linhas_planos = []
-        for idx, p in enumerate(planos[:15], 1):
+        for idx, p in enumerate(planos[:12], 1):
             cargo_txt = f"<@&{p['cargo_id']}>" if p.get("cargo_id") else "*sem cargo vinculado*"
             dur = _formatar_duracao(int(p.get("duracao_dias", 30)))
             linhas_planos.append(
                 f"`{idx:02d}` {p.get('emoji', '💎')} **{p['nome']}** — `R$ {p['preco']}` ({dur}) → {cargo_txt}"
             )
-        if len(planos) > 15:
-            linhas_planos.append(f"*...e mais {len(planos) - 15} plano(s).*")
+        if len(planos) > 12:
+            linhas_planos.append(f"*...e mais {len(planos) - 12} plano(s).*")
 
-        pix_txt = f"`{cfg['chave_pix']}`" if cfg.get("chave_pix") else "`⚠️ Não configurada`"
+        pix_txt = f"`{cfg['chave_pix']}` *(QR Code automático)*" if cfg.get("chave_pix") else "`⚠️ Não configurada`"
         cat_txt = f"<#{cfg['categoria_id']}>" if cfg.get("categoria_id") else "`Automática (💎・COMPRAR VIP)`"
         logs_txt = f"<#{cfg['canal_logs_id']}>" if cfg.get("canal_logs_id") else "`Desativado`"
         anun_txt = f"<#{cfg['canal_anuncio_id']}>" if cfg.get("canal_anuncio_id") else "`Desativado`"
         eq_txt = f"<@&{cfg['cargo_atendente_id']}>" if cfg.get("cargo_atendente_id") else "`Admins/Staff`"
 
         vendas = int(self.cog.estado.get("total_vendas", {}).get(str(self.guild.id), 0))
+        cupons_ativos = sum(1 for c in cupons.values() if c.get("ativo", True))
 
         embed = discord.Embed(
-            title="🛒  CONFIGURADOR — LOJA VIP DO SERVIDOR",
+            title="🛒  CONFIGURADOR — LOJA VIP & CUPONS",
             description=(
                 f"**Título:** `{cfg.get('titulo_geral') or 'Nenhum'}` • **Vendas aprovadas:** `{vendas}`\n"
                 f"**Chave PIX:** {pix_txt}\n"
-                f"**Menu:** `{cfg.get('placeholder', 'Selecione o tipo de vip')}`"
+                f"**Cupons:** `{cupons_ativos}` ativo(s) de `{len(cupons)}` cadastrado(s)"
             ),
             color=cor_from_hex(planos[0].get("cor") if planos else COR_PADRAO_V2),
         )
@@ -966,7 +1575,7 @@ class PainelConfigVipLojaView(ui.View):
             ),
             inline=False,
         )
-        embed.set_footer(text="Configure os planos com os cargos do seu servidor e clique em Publicar Loja Aqui.")
+        embed.set_footer(text="Configure os planos, PIX, cupons e clique em Publicar Loja Aqui.")
         return embed
 
     async def atualizar_resposta(self, interaction: discord.Interaction) -> None:
@@ -980,10 +1589,15 @@ class PainelConfigVipLojaView(ui.View):
     async def btn_edit_plano(self, interaction: discord.Interaction, button: ui.Button):
         await responder_interacao(
             interaction,
-            content="Selecione o plano que deseja editar (cargo, vantagens, banner, preço, cor ou ordem):",
+            content="Selecione o plano que deseja editar (cargo, extras, categoria da call, vantagens, banner ou ordem):",
             view=EscolherPlanoSelectView(self.cog, self.guild, self.autor_id),
             ephemeral=True,
         )
+
+    @ui.button(label="Cupons", emoji="🎟️", style=discord.ButtonStyle.secondary, row=0)
+    async def btn_cupons(self, interaction: discord.Interaction, button: ui.Button):
+        view_cupons = PainelCuponsVipView(self.cog, self.guild, self.autor_id)
+        await responder_interacao(interaction, embed=view_cupons.gerar_embed(), view=view_cupons, ephemeral=True)
 
     @ui.button(label="PIX & Pagamento", emoji="💳", style=discord.ButtonStyle.secondary, row=0)
     async def btn_pix(self, interaction: discord.Interaction, button: ui.Button):
@@ -1002,7 +1616,24 @@ class PainelConfigVipLojaView(ui.View):
             ephemeral=True,
         )
 
-    @ui.button(label="Pré-visualizar Loja", emoji="👁️", style=discord.ButtonStyle.secondary, row=1)
+    @ui.button(label="Vendas", emoji="📊", style=discord.ButtonStyle.secondary, row=1)
+    async def btn_vendas(self, interaction: discord.Interaction, button: ui.Button):
+        g_key = str(self.guild.id)
+        total = int(self.cog.estado.get("total_vendas", {}).get(g_key, 0))
+        historico = self.cog.estado.get("historico_vendas", {}).get(g_key, [])
+        linhas = [
+            f"• `{v['data']}` — <@{v['autor_id']}> comprou **{v['plano']}** (`R$ {v['valor']}`)"
+            + (f" 🎟️ `{v['cupom']}`" if v.get("cupom") else "")
+            for v in historico[-15:]
+        ]
+        embed = discord.Embed(
+            title="📊  HISTÓRICO DE VENDAS VIP",
+            description=f"**Total de vendas aprovadas:** `{total}`\n──────────────────────────────────────────────\n" + ("\n".join(reversed(linhas)) or "*Nenhuma venda aprovada ainda.*"),
+            color=Cores.INFO,
+        )
+        await responder_interacao(interaction, embed=embed, ephemeral=True)
+
+    @ui.button(label="Pré-visualizar", emoji="👁️", style=discord.ButtonStyle.secondary, row=1)
     async def btn_preview(self, interaction: discord.Interaction, button: ui.Button):
         await self.cog._enviar_vitrine(interaction, interaction.channel, preview=True)
 
@@ -1018,8 +1649,9 @@ class PainelConfigVipLojaView(ui.View):
     async def btn_reset(self, interaction: discord.Interaction, button: ui.Button):
         atual = self.cog._obter_config_guild(self.guild)
         novo = _default_config(self.guild.name)
-        for k in ("chave_pix", "beneficiario", "link_pagamento", "categoria_id", "canal_logs_id", "canal_anuncio_id", "cargo_atendente_id"):
-            novo[k] = atual.get(k)
+        for k in ("chave_pix", "beneficiario", "cidade_pix", "link_pagamento", "categoria_id", "canal_logs_id", "canal_anuncio_id", "cargo_atendente_id", "cupons"):
+            if k in atual:
+                novo[k] = atual[k]
         self.cog.config[str(self.guild.id)] = novo
         self.cog._salvar_config()
         await self.atualizar_resposta(interaction)
@@ -1031,7 +1663,7 @@ class PainelConfigVipLojaView(ui.View):
 
 
 class VipLoja(commands.Cog):
-    """Cog da Loja VIP V2 configurável por servidor com entrega automática."""
+    """Cog da Loja VIP V2 configurável com Cupons, PIX QR Code e entrega completa."""
 
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -1039,11 +1671,12 @@ class VipLoja(commands.Cog):
         self.config: dict = carregar_json_seguro(ARQUIVO_CONFIG)
         self.estado: dict = carregar_json_seguro(
             ARQUIVO_ESTADO,
-            {"contadores": {}, "carrinhos": {}, "total_vendas": {}},
+            {"contadores": {}, "carrinhos": {}, "total_vendas": {}, "historico_vendas": {}},
         )
         self.estado.setdefault("contadores", {})
         self.estado.setdefault("carrinhos", {})
         self.estado.setdefault("total_vendas", {})
+        self.estado.setdefault("historico_vendas", {})
 
     def _salvar_config(self) -> None:
         salvar_json_seguro(ARQUIVO_CONFIG, self.config)
@@ -1082,17 +1715,12 @@ class VipLoja(commands.Cog):
 
         for idx, plano in enumerate(planos):
             media_src, arquivo = resolver_banner_midia(plano, BANNERS_DIR)
-            # Container (1) + TextDisplay (1) + Banner opcional (1) + Rodapé opcional (1)
             comp_card = 2 + (1 if media_src else 0) + (1 if cfg.get("rodape") else 0)
             chars_card = len(plano.get("vantagens") or "") + len(plano.get("nome") or "") + 180
 
-            # Reserva 2 componentes pro Select final caso este seja o último lote
-            max_comps_lote = 36
-            max_chars_lote = 3500
-
             if lote_atual and (
-                comp_atual + comp_card > max_comps_lote
-                or chars_atual + chars_card > max_chars_lote
+                comp_atual + comp_card > 36
+                or chars_atual + chars_card > 3500
                 or arquivos_atual + (1 if arquivo else 0) > 8
             ):
                 lotes_dados.append(lote_atual)
@@ -1129,11 +1757,7 @@ class VipLoja(commands.Cog):
         if not interaction.guild or not isinstance(
             canal_destino, (discord.TextChannel, discord.Thread)
         ):
-            await responder_interacao(
-                interaction,
-                "❌ Selecione um canal de texto válido.",
-                ephemeral=True,
-            )
+            await responder_interacao(interaction, "❌ Selecione um canal de texto válido.", ephemeral=True)
             return
 
         lotes = self._construir_lotes_vitrine(interaction.guild)
@@ -1161,17 +1785,14 @@ class VipLoja(commands.Cog):
 
         await interaction.response.defer(ephemeral=True)
         for layout, files in lotes:
-            kwargs = {
-                "view": layout,
-                "allowed_mentions": discord.AllowedMentions.none(),
-            }
+            kwargs = {"view": layout, "allowed_mentions": discord.AllowedMentions.none()}
             if files:
                 kwargs["files"] = files
             try:
                 await canal_destino.send(**kwargs)
             except discord.HTTPException as e:
                 await interaction.followup.send(
-                    f"❌ Erro ao publicar vitrine VIP (`{e.status}`). Verifique as URLs dos banners e tente novamente.",
+                    f"❌ Erro ao publicar vitrine VIP (`{e.status}`). Verifique as URLs dos banners.",
                     ephemeral=True,
                 )
                 return
@@ -1196,7 +1817,14 @@ class VipLoja(commands.Cog):
                 return True
         return False
 
-    async def _abrir_ticket_compra(self, interaction: discord.Interaction, plano: dict) -> None:
+    async def _abrir_ticket_compra(
+        self,
+        interaction: discord.Interaction,
+        plano: dict,
+        valor_final_str: str,
+        cupom_codigo: Optional[str] = None,
+        cupom_tag: Optional[str] = None,
+    ) -> None:
         guild = interaction.guild
         user = interaction.user
         if not guild:
@@ -1206,10 +1834,7 @@ class VipLoja(commands.Cog):
         cfg = self._obter_config_guild(guild)
 
         existente = next(
-            (
-                ch for ch in guild.text_channels
-                if ch.topic and f"VIPLOJA_ID:{user.id}|" in ch.topic
-            ),
+            (ch for ch in guild.text_channels if ch.topic and f"VIPLOJA_ID:{user.id}|" in ch.topic),
             None,
         )
         if existente:
@@ -1288,17 +1913,45 @@ class VipLoja(commands.Cog):
             await interaction.followup.send(f"❌ Erro ao abrir canal de compra: `{e}`", ephemeral=True)
             return
 
+        # Gera PIX BR Code Oficial + QR Code PNG se houver chave PIX configurada
+        chave_pix = (cfg.get("chave_pix") or "").strip()
+        brcode_pix = None
+        qr_file = None
+        qr_filename = None
+        if chave_pix:
+            val_num = parse_valor_brl(valor_final_str)
+            brcode_pix = gerar_pix_copia_cola(
+                chave_pix=chave_pix,
+                beneficiario=cfg.get("beneficiario") or guild.name,
+                cidade=cfg.get("cidade_pix") or "SAO PAULO",
+                valor=val_num,
+                txid=f"VIP{numero:04d}",
+            )
+            if brcode_pix:
+                qr_bytes = gerar_qrcode_pix_bytes(brcode_pix)
+                if qr_bytes:
+                    qr_filename = f"pix_vip_{numero:04d}.png"
+                    qr_file = discord.File(io.BytesIO(qr_bytes), filename=qr_filename)
+
         layout = CompraVipInternaLayout(
             numero=numero,
             comprador=user,
             plano=plano,
             cfg=cfg,
+            valor_final_str=valor_final_str,
+            cupom_info=cupom_tag,
+            brcode_pix=brcode_pix,
+            qr_filename=qr_filename,
             cargo_mencao=" ".join(cargos_mencionar) if cargos_mencionar else None,
         )
-        msg = await canal.send(
-            view=layout,
-            allowed_mentions=discord.AllowedMentions(users=True, roles=True, everyone=False),
-        )
+        kwargs: dict = {
+            "view": layout,
+            "allowed_mentions": discord.AllowedMentions(users=True, roles=True, everyone=False),
+        }
+        if qr_file:
+            kwargs["file"] = qr_file
+
+        msg = await canal.send(**kwargs)
 
         async with self._lock:
             self.estado["carrinhos"][str(canal.id)] = {
@@ -1308,6 +1961,9 @@ class VipLoja(commands.Cog):
                 "autor_id": user.id,
                 "plano_id": plano["id"],
                 "plano_snapshot": copy.deepcopy(plano),
+                "valor_final": valor_final_str,
+                "cupom_codigo": cupom_codigo,
+                "brcode_pix": brcode_pix,
                 "aberto_em": datetime.now().strftime("%d/%m/%Y %H:%M"),
             }
             self._salvar_estado()
@@ -1338,10 +1994,17 @@ class VipLoja(commands.Cog):
             return
 
         numero = int(info.get("numero") or 0)
+        valor_pago = info.get("valor_final") or str(plano.get("preco", "0,00"))
+        cupom_usado = info.get("cupom_codigo")
         membro = guild.get_member(autor_id) if autor_id else None
         cargo_id = plano.get("cargo_id")
         role = guild.get_role(cargo_id) if cargo_id else None
         duracao_dias = int(plano.get("duracao_dias", 30))
+
+        # Contabiliza uso do cupom
+        if cupom_usado and cupom_usado in (cfg.get("cupons") or {}):
+            cfg["cupons"][cupom_usado]["usos"] = int(cfg["cupons"][cupom_usado].get("usos", 0)) + 1
+            self._salvar_config()
 
         cargo_msg = ""
         if membro:
@@ -1360,36 +2023,90 @@ class VipLoja(commands.Cog):
                 except discord.Forbidden:
                     role = None
 
-            if role:
-                try:
-                    await membro.add_roles(
-                        role,
-                        reason=f"Compra VIP #{numero:04d} ({plano['nome']}) aprovada por {interaction.user.name}",
-                    )
-                    cargo_msg = f"Cargo {role.mention} entregue!"
-                except discord.Forbidden:
-                    cargo_msg = "⚠️ Não foi possível entregar o cargo automaticamente (verifique a hierarquia de cargos)."
-
-            # Integra com vips.json (cog VIP) para expiração automática e /vip
             dados_vips = carregar_json_seguro(ARQUIVO_VIPS)
             g_str = str(guild.id)
             u_str = str(membro.id)
             udata = dados_vips.setdefault(g_str, {}).setdefault(u_str, {})
+
+            # Se upgrade de plano diferente, remove cargo antigo do plano anterior
+            cargo_antigo_id = udata.get("cargo_plano_id")
+            if cargo_antigo_id and role and cargo_antigo_id != role.id:
+                r_ant = guild.get_role(cargo_antigo_id)
+                if r_ant and r_ant in membro.roles:
+                    try:
+                        await membro.remove_roles(r_ant, reason="Upgrade de plano VIP")
+                    except discord.Forbidden:
+                        pass
+
+            roles_para_dar = []
+            if role and role not in membro.roles:
+                roles_para_dar.append(role)
+            extras_validos = []
+            for ex_id in plano.get("cargos_extras_ids") or []:
+                ex_role = guild.get_role(ex_id)
+                if ex_role:
+                    extras_validos.append(ex_id)
+                    if ex_role not in membro.roles:
+                        roles_para_dar.append(ex_role)
+
+            if roles_para_dar:
+                try:
+                    await membro.add_roles(
+                        *roles_para_dar,
+                        reason=f"Compra VIP #{numero:04d} ({plano['nome']}) aprovada por {interaction.user.name}",
+                    )
+                    cargo_msg = f"Cargo {role.mention} entregue!" if role else "Cargos extras entregues!"
+                except discord.Forbidden:
+                    cargo_msg = "⚠️ Não foi possível entregar algum cargo (verifique a hierarquia de cargos)."
+            elif role:
+                cargo_msg = f"Cargo {role.mention} renovado!"
+
+            # Salva todas as capacidades do plano em vips.json
+            mesmo_plano = (udata.get("plano_nome") == plano["nome"])
             if role:
                 udata["cargo_plano_id"] = role.id
+            if extras_validos:
+                udata["cargos_extras_ids"] = extras_validos
+            else:
+                udata.pop("cargos_extras_ids", None)
+
             udata["plano_nome"] = plano["nome"]
+            udata["limite_amigos"] = int(plano.get("limite_amigos", 1))
+            udata["perm_purge"] = bool(plano.get("perm_purge", False))
+            udata["perm_call_mod"] = bool(plano.get("perm_call_mod", False))
+            if plano.get("categoria_call_id"):
+                udata["categoria_call_id"] = plano["categoria_call_id"]
+            else:
+                udata.pop("categoria_call_id", None)
+
+            if plano.get("cargo_amigo_id"):
+                udata["cargo_amigo_id"] = plano["cargo_amigo_id"]
+                udata["limite_cargo_amigo"] = int(plano.get("limite_cargo_amigo", 1))
+            else:
+                udata.pop("cargo_amigo_id", None)
+                udata.pop("limite_cargo_amigo", None)
+
             if plano.get("nivel_equivalente"):
                 udata["nivel_equivalente"] = plano["nivel_equivalente"]
+            elif not udata.get("nivel_equivalente"):
+                udata["nivel_equivalente"] = "prata"
+
+            agora = int(time.time())
             if duracao_dias > 0:
-                expira_em = int(time.time()) + (duracao_dias * 86400)
+                base_tempo = (
+                    int(udata["expira_em"])
+                    if (mesmo_plano and udata.get("expira_em", 0) > agora)
+                    else agora
+                )
+                expira_em = base_tempo + (duracao_dias * 86400)
                 udata["expira_em"] = expira_em
-                validade_txt = f"{duracao_dias} dias (<t:{expira_em}:R>)"
+                validade_txt = f"{duracao_dias} dias (expira <t:{expira_em}:R>)"
             else:
                 udata.pop("expira_em", None)
                 validade_txt = "Permanente"
+
             salvar_json_seguro(ARQUIVO_VIPS, dados_vips)
 
-            # Atualiza cache em memória do cog VIP se estiver carregado
             vip_cog = self.bot.get_cog("VIP")
             if vip_cog is not None and hasattr(vip_cog, "dados_vips"):
                 vip_cog.dados_vips = dados_vips
@@ -1397,15 +2114,14 @@ class VipLoja(commands.Cog):
             try:
                 await membro.send(
                     f"💎 Compra aprovada em **{guild.name}**!\n"
-                    f"Você recebeu **{plano['nome']}** (Validade: **{validade_txt}**)."
-                    + ("\nUse `/vip` no servidor se seu plano liberar personalização extra!" if plano.get("nivel_equivalente") else "")
+                    f"Você recebeu **{plano['nome']}** (Validade: **{validade_txt}**).\n"
+                    "Use `/vip` no servidor para personalizar seu cargo, call privada e amigos!"
                 )
             except discord.HTTPException:
                 pass
         else:
             validade_txt = _formatar_duracao(duracao_dias)
 
-        # Anúncio opcional público de novo VIP
         anun_id = cfg.get("canal_anuncio_id")
         if anun_id and membro:
             canal_anun = guild.get_channel(anun_id)
@@ -1425,7 +2141,6 @@ class VipLoja(commands.Cog):
                 except discord.HTTPException:
                     pass
 
-        # Transcript e log de venda
         transcript = await gerar_transcript_txt(canal, guild.name, "COMPRA VIP")
         logs_id = cfg.get("canal_logs_id")
         if logs_id:
@@ -1438,8 +2153,10 @@ class VipLoja(commands.Cog):
                 )
                 embed_log.add_field(name="Comprador", value=f"<@{autor_id}> (`{autor_id}`)", inline=True)
                 embed_log.add_field(name="Aprovado por", value=interaction.user.mention, inline=True)
-                embed_log.add_field(name="Plano", value=f"{plano['nome']} (`R$ {plano['preco']}`)", inline=True)
+                embed_log.add_field(name="Plano", value=f"{plano['nome']} (`R$ {valor_pago}`)", inline=True)
                 embed_log.add_field(name="Validade", value=validade_txt, inline=True)
+                if cupom_usado:
+                    embed_log.add_field(name="Cupom", value=f"`{cupom_usado}`", inline=True)
                 try:
                     await canal_logs.send(embed=embed_log, file=transcript)
                 except discord.HTTPException:
@@ -1449,6 +2166,18 @@ class VipLoja(commands.Cog):
             self.estado["carrinhos"].pop(str(canal.id), None)
             g_key = str(guild.id)
             self.estado["total_vendas"][g_key] = int(self.estado["total_vendas"].get(g_key, 0)) + 1
+            hist = self.estado["historico_vendas"].setdefault(g_key, [])
+            hist.append(
+                {
+                    "autor_id": autor_id,
+                    "plano": plano["nome"],
+                    "valor": valor_pago,
+                    "cupom": cupom_usado,
+                    "data": datetime.now().strftime("%d/%m %H:%M"),
+                }
+            )
+            if len(hist) > 100:
+                self.estado["historico_vendas"][g_key] = hist[-100:]
             self._salvar_estado()
 
         await responder_interacao(interaction, f"✅ VIP entregue! {cargo_msg}", ephemeral=True)
@@ -1475,10 +2204,7 @@ class VipLoja(commands.Cog):
             if not interaction.guild:
                 return
             existente = next(
-                (
-                    ch for ch in interaction.guild.text_channels
-                    if ch.topic and f"VIPLOJA_ID:{interaction.user.id}|" in ch.topic
-                ),
+                (ch for ch in interaction.guild.text_channels if ch.topic and f"VIPLOJA_ID:{interaction.user.id}|" in ch.topic),
                 None,
             )
             if existente:
@@ -1496,27 +2222,8 @@ class VipLoja(commands.Cog):
                 await responder_interacao(interaction, "❌ Este plano não está mais disponível.", ephemeral=True)
                 return
 
-            cargo_id = plano.get("cargo_id")
-            cargo_txt = f"<@&{cargo_id}>" if cargo_id else f"**{plano['nome']}**"
-            dur = _formatar_duracao(int(plano.get("duracao_dias", 30)))
-
-            embed = discord.Embed(
-                title=f"{plano.get('emoji', '💎')}  Resumo do Plano: {plano['nome']}",
-                description=(
-                    f"🏷️ **Cargo:** {cargo_txt}\n"
-                    f"💰 **Valor:** `R$ {plano['preco']}` • ⏳ **Duração:** `{dur}`\n\n"
-                    f"**Vantagens incluídas:**\n{plano.get('vantagens', '')[:1200]}"
-                ),
-                color=cor_from_hex(plano.get("cor")),
-            )
-            embed.set_footer(text="Clique abaixo para abrir seu atendimento privado de pagamento.")
-            view = CheckoutConfirmarView(
-                self,
-                plano=plano,
-                autor_id=interaction.user.id,
-                link_pag=(cfg.get("link_pagamento") or "").strip(),
-            )
-            await responder_interacao(interaction, embed=embed, view=view, ephemeral=True)
+            view = CheckoutConfirmarView(self, interaction.guild, plano, interaction.user.id)
+            await responder_interacao(interaction, embed=view.gerar_embed(), view=view, ephemeral=True)
             return
 
         if not interaction.guild or not isinstance(interaction.channel, discord.TextChannel):
@@ -1537,16 +2244,17 @@ class VipLoja(commands.Cog):
         eh_gestor = self._eh_gestor_loja(interaction.user, interaction.guild)
 
         if custom_id == "viploja_btn_pix":
+            brcode = info.get("brcode_pix")
             cfg = self._obter_config_guild(interaction.guild)
-            pix = (cfg.get("chave_pix") or "").strip()
-            if not pix:
+            chave = brcode or (cfg.get("chave_pix") or "").strip()
+            if not chave:
                 await responder_interacao(
                     interaction,
                     "⚠️ Nenhuma chave PIX cadastrada ainda. Aguarde a equipe enviar no chat!",
                     ephemeral=True,
                 )
             else:
-                await responder_interacao(interaction, pix, ephemeral=True)
+                await responder_interacao(interaction, chave, ephemeral=True)
             return
 
         if custom_id == "viploja_btn_comprovante":
@@ -1596,7 +2304,7 @@ class VipLoja(commands.Cog):
 
     @app_commands.command(
         name="viploja_configurar",
-        description="Configura os planos da Loja VIP, cargos, preços, banners, PIX e canais.",
+        description="Configura planos da Loja VIP, cupons, cargos, preços, banners, PIX e canais.",
     )
     @app_commands.guild_only()
     @app_commands.default_permissions(manage_guild=True)
