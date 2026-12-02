@@ -60,7 +60,8 @@ def _criar_embed_inicio(interaction: discord.Interaction) -> discord.Embed:
             "• ✈️ **Migração:** `/migracao_configurar` e `/migracao_painel`\n"
             "• 🛡️ **Seja Staff:** `/sejastaff_configurar` e `/sejastaff_painel`\n"
             "• 🔔 **Notificações:** `/notificacoes_configurar` e `/notificacoes_painel`\n"
-            "• 👑 **Seja Influencer:** `/influencer_configurar` e `/influencer_painel`"
+            "• 👑 **Seja Influencer:** `/influencer_configurar` e `/influencer_painel`\n"
+            "• 💎 **Seja Booster:** `/booster_configurar` e `/booster_painel`"
         ),
         inline=False,
     )
@@ -478,6 +479,23 @@ def _construir_embed_categoria(opcao: str, interaction: discord.Interaction) -> 
         )
         embed_resposta.set_footer(text="Permissão necessária: Gerenciar Servidor ou Cargo de Staff")
 
+    elif opcao == "booster":
+        embed_resposta = discord.Embed(
+            title="💎  SISTEMA SEJA BOOSTER V2",
+            description="Painel configurável de vantagens para Boosters, avisos automáticos e cargo extra/personalizado.\n──────────────────────────────────────────────",
+            color=0xFF00D4,
+        )
+        embed_resposta.add_field(
+            name="⚙️  Configurar & Publicar",
+            value=(
+                "```fix\n/booster_configurar\n```\n"
+                "• Personalize **título, banner, vantagens, cor, avisos de boost**, **cargo extra automático** e **cargo personalizado**\n"
+                "• `/booster_painel` — Publica o painel visual V2 de vantagens Booster"
+            ),
+            inline=False,
+        )
+        embed_resposta.set_footer(text="Permissão necessária: Gerenciar Servidor ou Cargo de Staff")
+
     if embed_resposta and interaction.guild and interaction.guild.icon:
         embed_resposta.set_thumbnail(url=interaction.guild.icon.url)
     return embed_resposta
@@ -527,6 +545,7 @@ class MenuPainelComunidade(_MenuCategoriaBase):
             discord.SelectOption(label="Seja Staff (/sejastaff_configurar)", description="Painel de recrutamento com áreas, formulário e aprovação", emoji="🛡️", value="seja_staff"),
             discord.SelectOption(label="Notificações (/notificacoes_configurar)", description="Botão toggle para ganhar ou remover cargo de notificações", emoji="🔔", value="notificacoes"),
             discord.SelectOption(label="Seja Influencer (/influencer_configurar)", description="Requisitos, benefícios, banner, contato e candidatura opcional", emoji="👑", value="influencer"),
+            discord.SelectOption(label="Seja Booster (/booster_configurar)", description="Banner, vantagens, avisos de boost e cargo extra/custom", emoji="💎", value="booster"),
             discord.SelectOption(label="Instagram do Servidor (/insta)", description="Feed estilo Instagram com fotos, curtidas e comentários", emoji="📸", value="insta"),
             discord.SelectOption(label="Sistema VIP (/vip)", description="Painel exclusivo e vantagens VIP", emoji="💎", value="vip"),
             discord.SelectOption(label="Inteligência Artificial (/ia)", description="Conversar com a IA com respostas curtas", emoji="🤖", value="ia"),

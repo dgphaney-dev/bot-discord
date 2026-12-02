@@ -77,6 +77,9 @@ Bot completo para Discord em Python, desenvolvido com arquitetura modular de **C
 - **Seja Influencer V2 (`/influencer_configurar`, `/influencer_painel`):**
   - Painel configurável de requisitos, benefícios, banner e contato responsável, com modo opcional de formulário/ticket de candidatura.
 
+- **Seja Booster V2 (`/booster_configurar`, `/booster_painel`):**
+  - Painel configurável de vantagens Booster com agradecimento automático de impulsos, entrega/remoção de cargo bônus e cargo personalizado opcional.
+
 ---
 
 ## Estrutura do Projeto
@@ -87,6 +90,7 @@ Bot completo para Discord em Python, desenvolvido com arquitetura modular de **C
 │   ├── antiraid.py        # Proteção Anti-Raid, Anti-Bot e Anti-Nuke (/antiraid)
 │   ├── api_server.py      # API Web e WebSocket da Cypher X Dashboard
 │   ├── automod.py         # Regras nativas do AutoMod do Discord
+│   ├── booster.py         # Painel Seja Booster V2, avisos de impulso e cargo bônus (/booster_configurar)
 │   ├── canais.py          # Controle de canais (/lock, /unlock, /slowmode)
 │   ├── cargos.py          # Criação e gestão interativa de cargos (/cargos, /setcargo)
 │   ├── chat_ia.py         # Conversação inteligente com Google Gemini (/ia, /personagem)
