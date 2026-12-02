@@ -71,6 +71,9 @@ Bot completo para Discord em Python, desenvolvido com arquitetura modular de **C
 - **Seja Staff V2 (`/sejastaff_configurar`, `/sejastaff_painel`):**
   - Painel de recrutamento configurável com badges de áreas disponíveis, formulário Modal e canal privado de avaliação com aprovação automática de cargo e logs.
 
+- **Cargo de Notificações V2 (`/notificacoes_configurar`, `/notificacoes_painel`):**
+  - Painel visual personalizável com botão único (`Ativar notificações`) para pegar ou remover automaticamente o cargo de notificações do servidor.
+
 ---
 
 ## Estrutura do Projeto
@@ -91,6 +94,7 @@ Bot completo para Discord em Python, desenvolvido com arquitetura modular de **C
 │   ├── logs.py            # Auditoria e logs automáticos de eventos (/setlogs, /logs_config)
 │   ├── migracao.py        # Sistema de migração de equipe V2 com formulário (/migracao_configurar)
 │   ├── moderacao.py       # Punições (/ban, /kick, /mute via Timeout oficial)
+│   ├── notificacoes.py    # Painel V2 com botão toggle de cargo de notificações (/notificacoes_configurar)
 │   ├── painel.py          # Central interativa de ajuda (/ajuda, /cores)
 │   ├── permissoes.py      # Painel de permissões por cargo (/staff)
 │   ├── purge.py           # Limpeza em lote de mensagens (/clear)
